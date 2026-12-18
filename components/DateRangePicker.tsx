@@ -3,10 +3,11 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Invoice } from "@/lib/mock-data";
+import { useTranslation, localizeDigits } from "@/lib/i18n";
 
 export interface DateRangePickerProps {
-  startDate: string; // Format YYYY-MM-DD
-  endDate: string;   // Format YYYY-MM-DD
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
   onChange: (start: string, end: string) => void;
   onClear: () => void;
   invoices?: Invoice[];
@@ -38,18 +39,14 @@ function toISODate(y: number, m: number, d: number): string {
   return `${y}-${padZero(m + 1)}-${padZero(d)}`;
 }
 
-function formatFR(iso: string, short = false): string {
+function formatShortFR(iso: string): string {
   if (!iso) return "";
   const parts = iso.slice(0, 10).split("-");
   if (parts.length !== 3) return iso;
-  const [y, m, d] = parts.map(Number);
-  if (!y || !m || !d) return iso;
-  const mName = MONTHS_FR[m - 1] || "";
-  if (short) {
-    const shortM = mName.slice(0, 4);
-    return `${padZero(d)} ${shortM}`;
-  }
-  return `${padZero(d)} ${mName.toLowerCase()} ${y}`;
+  const [, m, d] = parts.map(Number);
+  if (!m || !d) return iso;
+  const mName = (MONTHS_FR[m - 1] || "").slice(0, 3).toLowerCase();
+  return `${padZero(d)} ${mName}.`;
 }
 
 export default function DateRangePicker({
@@ -60,15 +57,13 @@ export default function DateRangePicker({
   invoices = [],
   className = "",
 }: DateRangePickerProps) {
+  const { t, lang } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
 
-  // Valeurs temporaires dans le sélecteur avant validation
   const [tempStart, setTempStart] = useState<string>(startDate || "");
   const [tempEnd, setTempEnd] = useState<string>(endDate || "");
-  const [hoverDate, setHoverDate] = useState<string | null>(null);
 
-  // Mois et Année affichés dans le calendrier (navigation libre)
   const initialDate = startDate ? new Date(startDate) : new Date();
   const [viewYear, setViewYear] = useState<number>(
     isNaN(initialDate.getFullYear()) ? new Date().getFullYear() : initialDate.getFullYear()
@@ -89,7 +84,6 @@ export default function DateRangePicker({
     setMounted(true);
   }, []);
 
-  // Synchronisation avec les props
   useEffect(() => {
     setTempStart(startDate || "");
     setTempEnd(endDate || "");
@@ -102,14 +96,13 @@ export default function DateRangePicker({
     }
   }, [startDate, endDate]);
 
-  // Recalcul de la position du Popover
   const updatePosition = () => {
     if (!buttonRef.current) return;
     const rect = buttonRef.current.getBoundingClientRect();
     const isMobile = window.innerWidth < 640;
     const right = Math.max(12, window.innerWidth - rect.right);
-    const top = rect.bottom + 8;
-    setPopoverPos({ top, right, isMobile });
+    const top = Math.min(rect.bottom + 8, window.innerHeight - 440);
+    setPopoverPos({ top: Math.max(12, top), right, isMobile });
   };
 
   const handleToggle = () => {
@@ -123,7 +116,6 @@ export default function DateRangePicker({
     }
   };
 
-  // Fermeture lors du clic extérieur ou redimensionnement
   useEffect(() => {
     if (!isOpen) return;
 
@@ -139,8 +131,8 @@ export default function DateRangePicker({
       }
     };
 
-    const handleScrollOrResize = () => {
-      if (window.innerWidth < 640) return; // Sur mobile, c'est une modale centrée
+    const handleResize = () => {
+      if (window.innerWidth < 640) return;
       updatePosition();
     };
 
@@ -149,44 +141,23 @@ export default function DateRangePicker({
     };
 
     document.addEventListener("mousedown", handleOutsideClick);
-    window.addEventListener("scroll", handleScrollOrResize, true);
-    window.addEventListener("resize", handleScrollOrResize);
+    window.addEventListener("resize", handleResize);
     document.addEventListener("keydown", handleKeyDown);
-
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
-      window.removeEventListener("scroll", handleScrollOrResize, true);
-      window.removeEventListener("resize", handleScrollOrResize);
+      window.removeEventListener("resize", handleResize);
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen]);
 
-  // Carte des jours avec factures dans la base de données
-  const invoiceDateCounts = useMemo(() => {
-    const map: Record<string, number> = {};
+  const invoiceDateSet = useMemo(() => {
+    const set = new Set<string>();
     for (const inv of invoices) {
-      if (inv.issueDate) {
-        const key = inv.issueDate.slice(0, 10);
-        map[key] = (map[key] || 0) + 1;
-      }
+      if (inv.issueDate) set.add(inv.issueDate.slice(0, 10));
     }
-    return map;
+    return set;
   }, [invoices]);
 
-  // Calcul du nombre de factures correspondant à la sélection temporaire
-  const matchingInvoiceCount = useMemo(() => {
-    if (!tempStart && !tempEnd) return invoices.length;
-    return invoices.filter((inv) => {
-      const d = inv.issueDate?.slice(0, 10) || "";
-      if (!d) return true;
-      if (tempStart && tempEnd) return d >= tempStart && d <= tempEnd;
-      if (tempStart) return d >= tempStart;
-      if (tempEnd) return d <= tempEnd;
-      return true;
-    }).length;
-  }, [invoices, tempStart, tempEnd]);
-
-  // Navigation dans le calendrier
   const handlePrevMonth = () => {
     if (viewMonth === 0) {
       setViewMonth(11);
@@ -205,124 +176,48 @@ export default function DateRangePicker({
     }
   };
 
-  const handleGoToday = () => {
-    const now = new Date();
-    setViewYear(now.getFullYear());
-    setViewMonth(now.getMonth());
-  };
-
-  // Clic sur un jour du calendrier
+  // Clic simple sur un jour : 1er clic = date de départ, 2ème clic = date d'arrivée
   const handleDayClick = (dayStr: string) => {
-    // Si aucune date ou si les deux sont déjà choisies -> redémarrer une sélection
     if (!tempStart || (tempStart && tempEnd)) {
       setTempStart(dayStr);
       setTempEnd("");
-    } else if (tempStart && !tempEnd) {
-      // Deuxième clic : fin de plage
-      if (dayStr < tempStart) {
-        setTempEnd(tempStart);
-        setTempStart(dayStr);
-      } else {
-        setTempEnd(dayStr);
+    } else if (dayStr < tempStart) {
+      setTempEnd(tempStart);
+      setTempStart(dayStr);
+    } else {
+      setTempEnd(dayStr);
+    }
+  };
+
+  const handleStartInputChange = (val: string) => {
+    setTempStart(val);
+    if (val) {
+      const d = new Date(val);
+      if (!isNaN(d.getFullYear())) {
+        setViewYear(d.getFullYear());
+        setViewMonth(d.getMonth());
+      }
+      if (tempEnd && val > tempEnd) {
+        setTempEnd(val);
       }
     }
   };
 
-  // Raccourcis de périodes (Presets)
-  const applyPreset = (preset: "all" | "today" | "yesterday" | "7days" | "month" | "prev_month" | "year") => {
-    const now = new Date();
-    const todayStr = toISODate(now.getFullYear(), now.getMonth(), now.getDate());
-
-    if (preset === "all") {
-      setTempStart("");
-      setTempEnd("");
-      onChange("", "");
-      setIsOpen(false);
-      return;
-    }
-
-    if (preset === "today") {
-      setTempStart(todayStr);
-      setTempEnd(todayStr);
-      setViewYear(now.getFullYear());
-      setViewMonth(now.getMonth());
-      onChange(todayStr, todayStr);
-      setIsOpen(false);
-      return;
-    }
-
-    if (preset === "yesterday") {
-      const y = new Date(now);
-      y.setDate(y.getDate() - 1);
-      const yStr = toISODate(y.getFullYear(), y.getMonth(), y.getDate());
-      setTempStart(yStr);
-      setTempEnd(yStr);
-      setViewYear(y.getFullYear());
-      setViewMonth(y.getMonth());
-      onChange(yStr, yStr);
-      setIsOpen(false);
-      return;
-    }
-
-    if (preset === "7days") {
-      const past = new Date(now);
-      past.setDate(past.getDate() - 6);
-      const pastStr = toISODate(past.getFullYear(), past.getMonth(), past.getDate());
-      setTempStart(pastStr);
-      setTempEnd(todayStr);
-      setViewYear(now.getFullYear());
-      setViewMonth(now.getMonth());
-      onChange(pastStr, todayStr);
-      setIsOpen(false);
-      return;
-    }
-
-    if (preset === "month") {
-      const startOfMonth = toISODate(now.getFullYear(), now.getMonth(), 1);
-      const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-      const endOfMonth = toISODate(now.getFullYear(), now.getMonth(), lastDay);
-      setTempStart(startOfMonth);
-      setTempEnd(endOfMonth);
-      setViewYear(now.getFullYear());
-      setViewMonth(now.getMonth());
-      onChange(startOfMonth, endOfMonth);
-      setIsOpen(false);
-      return;
-    }
-
-    if (preset === "prev_month") {
-      const prevM = now.getMonth() === 0 ? 11 : now.getMonth() - 1;
-      const prevY = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
-      const startOfPrev = toISODate(prevY, prevM, 1);
-      const lastDayPrev = new Date(prevY, prevM + 1, 0).getDate();
-      const endOfPrev = toISODate(prevY, prevM, lastDayPrev);
-      setTempStart(startOfPrev);
-      setTempEnd(endOfPrev);
-      setViewYear(prevY);
-      setViewMonth(prevM);
-      onChange(startOfPrev, endOfPrev);
-      setIsOpen(false);
-      return;
-    }
-
-    if (preset === "year") {
-      const startOfYear = `${now.getFullYear()}-01-01`;
-      const endOfYear = `${now.getFullYear()}-12-31`;
-      setTempStart(startOfYear);
-      setTempEnd(endOfYear);
-      setViewYear(now.getFullYear());
-      setViewMonth(now.getMonth());
-      onChange(startOfYear, endOfYear);
-      setIsOpen(false);
-      return;
+  const handleEndInputChange = (val: string) => {
+    setTempEnd(val);
+    if (val && tempStart && val < tempStart) {
+      setTempStart(val);
     }
   };
 
   const handleApply = () => {
-    // Si l'utilisateur n'a cliqué qu'un jour, c'est ce jour précis
-    const finalStart = tempStart;
-    const finalEnd = tempEnd || tempStart;
-    onChange(finalStart, finalEnd);
+    if (!tempStart && !tempEnd) {
+      onClear();
+    } else {
+      const finalStart = tempStart || tempEnd;
+      const finalEnd = tempEnd || tempStart;
+      onChange(finalStart, finalEnd);
+    }
     setIsOpen(false);
   };
 
@@ -333,89 +228,87 @@ export default function DateRangePicker({
     setIsOpen(false);
   };
 
-  // Construction de la grille du mois
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  const firstDayWeekIndex = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7; // Lun=0..Dim=6
+  const firstDayWeekIndex = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
   const daysInPrevMonth = new Date(viewYear, viewMonth, 0).getDate();
-
   const todayStr = toISODate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
 
-  // Labels pour le déclencheur
   const isFilterActive = Boolean(startDate || endDate);
-  const isSingleDay = startDate && endDate && startDate === endDate;
+  const isSingleDay = Boolean(startDate && endDate && startDate === endDate);
 
   const renderTriggerLabel = () => {
     if (!isFilterActive) {
       return (
-        <span className="text-slate-600 font-semibold truncate">
-          Filtrer par date <span className="text-slate-400 font-normal hidden sm:inline">(Toutes)</span>
-        </span>
+        <>
+          <span className="font-semibold sm:hidden">{t.datesShort || "Dates"}</span>
+          <span className="font-semibold hidden sm:inline">
+            {t.filterByDateLabel || "Filtrer par date"}
+          </span>
+        </>
       );
     }
     if (isSingleDay) {
-      return (
-        <span className="font-mono font-bold text-white tracking-tight truncate">
-          {formatFR(startDate)}
-        </span>
-      );
+      return <span className="font-mono font-semibold">{localizeDigits(formatShortFR(startDate), lang)}</span>;
     }
     if (startDate && endDate) {
       return (
-        <span className="font-mono font-bold text-white tracking-tight truncate">
-          {formatFR(startDate, true)} → {formatFR(endDate, true)}
-        </span>
-      );
-    }
-    if (startDate) {
-      return (
-        <span className="font-mono font-bold text-white tracking-tight truncate">
-          Depuis {formatFR(startDate, true)}
+        <span className="font-mono font-semibold">
+          {localizeDigits(formatShortFR(startDate), lang)} – {localizeDigits(formatShortFR(endDate), lang)}
         </span>
       );
     }
     return (
-      <span className="font-mono font-bold text-white tracking-tight truncate">
-        Jusqu&apos;au {formatFR(endDate, true)}
+      <span className="font-mono font-semibold">
+        {startDate
+          ? `≥ ${localizeDigits(formatShortFR(startDate), lang)}`
+          : `≤ ${localizeDigits(formatShortFR(endDate), lang)}`}
       </span>
     );
   };
 
   return (
-    <div className={`relative inline-block ${className}`}>
-      {/* Bouton déclencheur avec Inversion Bleu Nuit quand actif */}
+    <div className={`relative inline-block shrink-0 ${className}`}>
+      {/* Bouton déclencheur sobre et compact */}
       <div
-        className={`flex items-center rounded-2xl border transition-all duration-150 shadow-2xs ${
+        className={`inline-flex items-center rounded-xl border transition-all duration-150 ${
           isFilterActive
-            ? "bg-[#111522] border-[#111522] text-white shadow-md shadow-[#111522]/15 ring-1 ring-[#ffdc45]/60"
-            : "bg-white border-[#e4e2d9] text-[#111522] hover:border-[#111522]/40 hover:bg-[#f8f7f3]"
+            ? "bg-[#181B2C] border-[#181B2C] text-white shadow-sm"
+            : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
         }`}
       >
         <button
           ref={buttonRef}
           type="button"
           onClick={handleToggle}
-          className="flex items-center gap-2 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold select-none cursor-pointer active:scale-98 transition"
-          title="Ouvrir le calendrier et filtrer les factures par date"
+          className="flex items-center gap-1.5 px-3 py-2 text-xs select-none cursor-pointer active:scale-[0.98] transition whitespace-nowrap"
+          title="Filtrer par date"
         >
-          <span className="text-sm select-none">📅</span>
-          {renderTriggerLabel()}
-          <span
-            className={`text-[10px] select-none transition-transform duration-200 ${
-              isFilterActive ? "text-[#ffdc45]" : "text-[#697080]"
-            } ${isOpen ? "rotate-180" : ""}`}
+          <svg
+            className="w-3.5 h-3.5 shrink-0 opacity-80"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
           >
-            ▾
-          </span>
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+            <line x1="16" y1="2" x2="16" y2="6" />
+            <line x1="8" y1="2" x2="8" y2="6" />
+            <line x1="3" y1="10" x2="21" y2="10" />
+          </svg>
+          {renderTriggerLabel()}
         </button>
 
         {isFilterActive && (
           <>
-            <div className="h-4 w-px bg-white/15 shrink-0" />
+            <div className="h-4 w-px bg-white/20 shrink-0" />
             <button
               type="button"
               onClick={handleClearAndClose}
-              className="px-2 py-1.5 text-xs text-[#b9bdc9] hover:text-[#ffdc45] active:scale-90 transition font-bold cursor-pointer"
-              title="Réinitialiser et afficher toutes les dates"
+              className="px-2 py-2 text-xs text-slate-300 hover:text-white transition cursor-pointer"
+              aria-label="Effacer le filtre de date"
+              title="Effacer"
             >
               ✕
             </button>
@@ -423,15 +316,15 @@ export default function DateRangePicker({
         )}
       </div>
 
-      {/* Popover / Calendrier Interactif Déplaçable */}
+      {/* Calendrier simple : Date de départ & Date d'arrivée */}
       {mounted &&
         isOpen &&
         createPortal(
           <div
             className={
               popoverPos.isMobile
-                ? "fixed inset-0 z-[99999] bg-[#0c111d]/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150"
-                : "fixed z-[99999] animate-in fade-in zoom-in-95 duration-150"
+                ? "fixed inset-0 z-[99999] bg-slate-950/35 backdrop-blur-[2px] flex items-center justify-center p-4 animate-dialog-backdrop"
+                : "fixed z-[99999] animate-dialog-card"
             }
             style={
               popoverPos.isMobile
@@ -444,220 +337,128 @@ export default function DateRangePicker({
           >
             <div
               ref={popoverRef}
-              className={`bg-white rounded-t-3xl sm:rounded-3xl border border-[#e8e7e2] shadow-2xl overflow-hidden flex flex-col text-[#111522] ${
-                popoverPos.isMobile ? "w-full max-h-[90vh] overflow-y-auto" : "w-[340px] sm:w-[360px]"
-              }`}
+              className="bg-white rounded-2xl border border-slate-200/90 shadow-[0_20px_50px_rgba(15,23,42,0.16)] w-full max-w-[336px] overflow-hidden text-slate-900 animate-dialog-card"
             >
-              {/* En-tête du Popover */}
-              <div className="px-4 py-3 bg-[#111522] text-white flex items-center justify-between border-b border-white/10">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-[#ffdc45]/20 text-[#ffdc45] flex items-center justify-center text-sm font-bold border border-[#ffdc45]/35">
-                    📅
-                  </div>
-                  <div>
-                    <h3 className="font-extrabold text-xs text-white">Sélecteur de Période</h3>
-                    <p className="text-[10px] text-[#b9bdc9]">
-                      Cliquez un jour pour filtrer ou déplacez le mois
-                    </p>
-                  </div>
-                </div>
+              {/* En-tête épuré */}
+              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+                <span className="text-sm font-bold text-[#181B2C]">
+                  {t.periodTitle || "Période"}
+                </span>
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-[#b9bdc9] hover:text-white flex items-center justify-center text-xs font-bold transition cursor-pointer"
-                  title="Fermer"
+                  aria-label="Fermer"
+                  className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer"
                 >
                   ✕
                 </button>
               </div>
 
-              {/* Raccourcis Rapides (Presets) */}
-              <div className="p-3 bg-[#f8f7f3] border-b border-[#edece6]">
-                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#697080] mb-1.5 px-0.5">
-                  Raccourcis rapides
+              {/* Date de départ et Date d'arrivée */}
+              <div className="px-4 pt-3 pb-2 grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10.5px] font-semibold text-slate-500 mb-1">
+                    {t.startDateLabel || "Date de départ"}
+                  </label>
+                  <input
+                    type="date"
+                    value={tempStart}
+                    onChange={(e) => handleStartInputChange(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold text-[#181B2C] bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#181B2C] transition"
+                  />
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => applyPreset("all")}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer active:scale-95 ${
-                      !tempStart && !tempEnd
-                        ? "bg-[#111522] text-[#ffdc45] shadow-2xs"
-                        : "bg-white text-[#5f6571] border border-[#e4e2d9] hover:bg-[#f2f0e8]"
-                    }`}
-                  >
-                    Toutes
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyPreset("today")}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer active:scale-95 ${
-                      tempStart === todayStr && tempEnd === todayStr
-                        ? "bg-[#111522] text-[#ffdc45] shadow-2xs"
-                        : "bg-white text-[#5f6571] border border-[#e4e2d9] hover:bg-[#f2f0e8]"
-                    }`}
-                  >
-                    Aujourd&apos;hui
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyPreset("yesterday")}
-                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-[#5f6571] border border-[#e4e2d9] hover:bg-[#f2f0e8] transition cursor-pointer active:scale-95"
-                  >
-                    Hier
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyPreset("7days")}
-                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-[#5f6571] border border-[#e4e2d9] hover:bg-[#f2f0e8] transition cursor-pointer active:scale-95"
-                  >
-                    7 jours
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyPreset("month")}
-                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-[#5f6571] border border-[#e4e2d9] hover:bg-[#f2f0e8] transition cursor-pointer active:scale-95"
-                  >
-                    Ce mois
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyPreset("prev_month")}
-                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-[#5f6571] border border-[#e4e2d9] hover:bg-[#f2f0e8] transition cursor-pointer active:scale-95"
-                  >
-                    Mois dernier
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyPreset("year")}
-                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-[#5f6571] border border-[#e4e2d9] hover:bg-[#f2f0e8] transition cursor-pointer active:scale-95"
-                  >
-                    Année
-                  </button>
+                <div>
+                  <label className="block text-[10.5px] font-semibold text-slate-500 mb-1">
+                    {t.endDateLabel || "Date d'arrivée"}
+                  </label>
+                  <input
+                    type="date"
+                    value={tempEnd}
+                    min={tempStart || undefined}
+                    onChange={(e) => handleEndInputChange(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold text-[#181B2C] bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#181B2C] transition"
+                  />
                 </div>
               </div>
 
-              {/* Barre de navigation dans les mois */}
-              <div className="px-4 py-2.5 flex items-center justify-between border-b border-[#edece6]">
+              {/* Navigation du mois */}
+              <div className="px-4 py-2 flex items-center justify-between">
                 <button
                   type="button"
                   onClick={handlePrevMonth}
-                  className="w-8 h-8 rounded-xl bg-[#f8f7f3] hover:bg-[#edece6] active:scale-90 text-[#111522] flex items-center justify-center font-bold text-sm transition cursor-pointer"
-                  title="Mois précédent"
+                  aria-label="Mois précédent"
+                  className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center justify-center font-bold transition active:scale-95 cursor-pointer"
                 >
                   ‹
                 </button>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="font-extrabold text-sm text-[#111522] tracking-tight">
-                    {MONTHS_FR[viewMonth]} {viewYear}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleGoToday}
-                    className="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fff0a6] text-[#332900] border border-[#ffe36a] hover:bg-[#ffdc45] active:scale-95 transition cursor-pointer"
-                    title="Revenir à aujourd'hui"
-                  >
-                    Aujourd&apos;hui
-                  </button>
-                </div>
-
+                <span className="text-xs font-bold text-[#181B2C]">
+                  {MONTHS_FR[viewMonth]} {localizeDigits(viewYear, lang)}
+                </span>
                 <button
                   type="button"
                   onClick={handleNextMonth}
-                  className="w-8 h-8 rounded-xl bg-[#f8f7f3] hover:bg-[#edece6] active:scale-90 text-[#111522] flex items-center justify-center font-bold text-sm transition cursor-pointer"
-                  title="Mois suivant"
+                  aria-label="Mois suivant"
+                  className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center justify-center font-bold transition active:scale-95 cursor-pointer"
                 >
                   ›
                 </button>
               </div>
 
-              {/* Calendrier visuel interactif */}
-              <div className="p-3.5 space-y-2">
-                {/* En-tête des jours de la semaine */}
+              {/* Grille du calendrier */}
+              <div className="px-3.5 pb-3 space-y-1">
                 <div className="grid grid-cols-7 text-center">
-                  {DAYS_SHORT_FR.map((d, i) => (
+                  {DAYS_SHORT_FR.map((d) => (
                     <span
                       key={d}
-                      className={`text-[10px] font-extrabold uppercase py-1 ${
-                        i >= 5 ? "text-[#838896]" : "text-[#5f6571]"
-                      }`}
+                      className="text-[10px] font-semibold text-slate-400 uppercase py-1"
                     >
                       {d}
                     </span>
                   ))}
                 </div>
 
-                {/* Grille des jours */}
-                <div className="grid grid-cols-7 gap-y-1 gap-x-0.5">
-                  {/* Jours du mois précédent */}
-                  {Array.from({ length: firstDayWeekIndex }).map((_, idx) => {
-                    const prevDay = daysInPrevMonth - firstDayWeekIndex + idx + 1;
-                    return (
-                      <div
-                        key={`prev-${idx}`}
-                        className="h-8 flex items-center justify-center text-xs text-[#c4c7d1] font-medium select-none"
-                      >
-                        {prevDay}
-                      </div>
-                    );
-                  })}
+                <div className="grid grid-cols-7 gap-y-0.5">
+                  {Array.from({ length: firstDayWeekIndex }).map((_, idx) => (
+                    <div
+                      key={`prev-${idx}`}
+                      className="h-8 flex items-center justify-center text-xs text-slate-300 select-none"
+                    >
+                      {daysInPrevMonth - firstDayWeekIndex + idx + 1}
+                    </div>
+                  ))}
 
-                  {/* Jours du mois courant */}
                   {Array.from({ length: daysInMonth }).map((_, idx) => {
                     const day = idx + 1;
                     const dateStr = toISODate(viewYear, viewMonth, day);
                     const isToday = dateStr === todayStr;
-                    const hasInvoices = (invoiceDateCounts[dateStr] || 0) > 0;
-
-                    // État de sélection
+                    const hasInvoice = invoiceDateSet.has(dateStr);
                     const isStart = tempStart === dateStr;
                     const isEnd = tempEnd === dateStr;
                     const isSelected = isStart || isEnd;
-
-                    // Dans la plage sélectionnée
-                    const isInRange =
-                      tempStart &&
-                      tempEnd &&
-                      dateStr >= tempStart &&
-                      dateStr <= tempEnd;
-
-                    // Au survol lors d'une sélection de début
-                    const isHoverInRange =
-                      Boolean(tempStart &&
-                      !tempEnd &&
-                      hoverDate &&
-                      ((tempStart <= hoverDate && dateStr >= tempStart && dateStr <= hoverDate) ||
-                        (tempStart > hoverDate && dateStr <= tempStart && dateStr >= hoverDate)));
+                    const isInRange = Boolean(
+                      tempStart && tempEnd && dateStr > tempStart && dateStr < tempEnd
+                    );
 
                     return (
                       <button
                         key={dateStr}
                         type="button"
                         onClick={() => handleDayClick(dateStr)}
-                        onMouseEnter={() => setHoverDate(dateStr)}
-                        onMouseLeave={() => setHoverDate(null)}
-                        className={`h-8 w-full rounded-lg text-xs font-semibold flex flex-col items-center justify-center relative transition-all duration-100 cursor-pointer active:scale-95 ${
+                        className={`h-8 w-full text-xs font-medium flex flex-col items-center justify-center relative transition-colors cursor-pointer ${
                           isSelected
-                            ? "bg-[#111522] text-[#ffdc45] font-extrabold shadow-sm z-10"
+                            ? "bg-[#181B2C] text-white font-bold rounded-lg"
                             : isInRange
-                            ? "bg-[#fff0a6] text-[#332900] font-bold rounded-none"
-                            : isHoverInRange
-                            ? "bg-[#ffedaa]/70 text-[#332900]"
+                            ? "bg-slate-100 text-[#181B2C] font-semibold"
                             : isToday
-                            ? "border border-[#ffdc45] bg-[#fffbe6] font-bold text-[#111522] hover:bg-[#ffedaa]"
-                            : "text-[#111522] hover:bg-[#f2f0e8]"
-                        }`}
-                        title={`${formatFR(dateStr)}${
-                          hasInvoices ? ` (${invoiceDateCounts[dateStr]} facture(s))` : ""
+                            ? "ring-1 ring-inset ring-slate-300 text-[#181B2C] font-bold rounded-lg hover:bg-slate-100"
+                            : "text-slate-700 rounded-lg hover:bg-slate-100"
                         }`}
                       >
-                        <span className="leading-none">{day}</span>
-                        {/* Indicateur d'activité si factures émises ce jour */}
-                        {hasInvoices && (
+                        <span className="leading-none">{localizeDigits(day, lang)}</span>
+                        {hasInvoice && (
                           <span
                             className={`w-1 h-1 rounded-full mt-0.5 ${
-                              isSelected ? "bg-[#ffdc45]" : "bg-[#111522]"
+                              isSelected ? "bg-emerald-400" : "bg-emerald-500"
                             }`}
                           />
                         )}
@@ -667,51 +468,21 @@ export default function DateRangePicker({
                 </div>
               </div>
 
-              {/* Résumé de la période & Champs de date personnalisés */}
-              <div className="px-3.5 py-2.5 bg-[#f8f7f3] border-t border-[#edece6] flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <div className="bg-white border border-[#e4e2d9] rounded-lg px-2 py-1 text-[11px] font-mono font-bold text-[#111522]">
-                    {tempStart ? formatFR(tempStart, true) : "Début"}
-                  </div>
-                  <span className="text-[#697080] font-bold">→</span>
-                  <div className="bg-white border border-[#e4e2d9] rounded-lg px-2 py-1 text-[11px] font-mono font-bold text-[#111522]">
-                    {tempEnd ? formatFR(tempEnd, true) : tempStart ? formatFR(tempStart, true) : "Fin"}
-                  </div>
-                </div>
-
-                {/* Bouton pour filtrer ce jour seulement si un jour est sélectionné */}
-                {tempStart && !tempEnd && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTempEnd(tempStart);
-                    }}
-                    className="text-[10px] font-bold text-[#332900] bg-[#fff0a6] hover:bg-[#ffe36a] px-2 py-1 rounded-lg border border-[#ffe36a] active:scale-95 transition cursor-pointer"
-                  >
-                    Ce jour seul
-                  </button>
-                )}
-              </div>
-
-              {/* Pied d'action : Annuler / Appliquer */}
-              <div className="p-3 bg-white border-t border-[#edece6] flex items-center justify-between gap-2">
+              {/* Actions simples : Effacer & Appliquer */}
+              <div className="px-4 py-3 border-t border-slate-100 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleClearAndClose}
-                  className="px-3 py-2 rounded-xl text-xs font-bold text-[#5f6571] hover:text-[#111522] hover:bg-[#f2f0e8] transition active:scale-95 cursor-pointer"
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition active:scale-[0.98] cursor-pointer"
                 >
-                  Tout afficher
+                  {t.clearBtn || "Effacer"}
                 </button>
-
                 <button
                   type="button"
                   onClick={handleApply}
-                  className="flex-1 py-2 px-3 rounded-full bg-[#ffdc45] hover:bg-[#ffe879] active:scale-95 text-[#111522] font-extrabold text-xs transition shadow-[0_6px_16px_rgba(255,220,69,0.28)] flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 py-2 px-3 rounded-xl bg-[#181B2C] hover:bg-[#0F1220] text-white text-xs font-semibold transition active:scale-[0.98] cursor-pointer"
                 >
-                  <span>Appliquer</span>
-                  <span className="px-1.5 py-0.2 rounded-full bg-[#111522] text-[#ffdc45] font-mono text-[10px]">
-                    {matchingInvoiceCount} facture{matchingInvoiceCount > 1 ? "s" : ""}
-                  </span>
+                  {t.applyBtn || "Appliquer"}
                 </button>
               </div>
             </div>

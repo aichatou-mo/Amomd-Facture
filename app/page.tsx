@@ -8,7 +8,16 @@ import StatCard from "@/components/StatCard";
 import RevenueChart from "@/components/RevenueChart";
 import StatusSelector from "@/components/StatusSelector";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { IconPlus } from "@/components/Icons";
+import SuccessDialog from "@/components/SuccessDialog";
+import {
+  DashboardSkeleton,
+  InvoicesListSkeleton,
+  ClientsListSkeleton,
+  SettingsSkeleton,
+  CreateInvoiceSkeleton,
+  InvoiceDetailSkeleton,
+} from "@/components/PageSkeletons";
+import { IconPlus, IconSearch, IconClose } from "@/components/Icons";
 import type { SaveInvoiceOptions } from "@/components/CreateInvoicePage";
 
 import InvoicesListPage from "@/components/InvoicesListPage";
@@ -21,6 +30,8 @@ import LandingPage from "@/components/LandingPage";
 import AIAssistantModal from "@/components/AIAssistantModal";
 import AIAssistantTrigger from "@/components/AIAssistantTrigger";
 import DateRangePicker from "@/components/DateRangePicker";
+import RecentInvoicesList from "@/components/RecentInvoicesList";
+import MobileBottomNav from "@/components/MobileBottomNav";
 import {
   CompanyProfile,
   Invoice,
@@ -28,7 +39,7 @@ import {
   Client,
 } from "@/lib/mock-data";
 import { formatFCFA, formatDateFR, parseSearchAmount, findInvoiceCombinations } from "@/lib/money";
-import { LanguageProvider, useTranslation } from "@/lib/i18n";
+import { LanguageProvider, useTranslation, localizeDigits, formatMoneyLang } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import {
   fetchInvoices,
@@ -40,6 +51,13 @@ import {
   deleteClient as removeClientFromDb,
   ensureUserCompany,
   upsertCompany,
+  readCachedCompanyProfile,
+  writeLocalCompanyProfile,
+  readCachedInvoices,
+  writeCachedInvoices,
+  readCachedClients,
+  writeCachedClients,
+  purgeLocalWorkspaceStorage,
 } from "@/lib/supabase-service";
 
 function buildCleanCompany(user?: User | null): CompanyProfile {
@@ -62,9 +80,9 @@ function buildCleanCompany(user?: User | null): CompanyProfile {
 }
 
 function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
 
-  // Authentification réelle Supabase
+  // États initiaux strictement identiques SSR/Client pour éviter toute erreur d'hydratation React
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
   const [publicView, setPublicView] = useState<"landing" | "login" | "signup">("landing");
@@ -76,15 +94,21 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
   const [dateFilterStart, setDateFilterStart] = useState<string>("");
   const [dateFilterEnd, setDateFilterEnd] = useState<string>("");
 
-  // États 100% réels (aucune donnée fictive pré-remplie)
   const [companies, setCompanies] = useState<CompanyProfile[]>([]);
-  const [activeCompany, setActiveCompany] = useState<CompanyProfile>(() =>
-    buildCleanCompany(null)
-  );
+  const [activeCompany, setActiveCompany] = useState<CompanyProfile>(() => buildCleanCompany(null));
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [isDbLoading, setIsDbLoading] = useState<boolean>(false);
+  const [workspaceReady, setWorkspaceReady] = useState<boolean>(false);
+  const [authSyncVersion, setAuthSyncVersion] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [actionDialog, setActionDialog] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    badgeText?: string;
+    icon?: "check" | "download" | "print" | "status";
+  }>({ isOpen: false, title: "", message: "" });
 
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
@@ -138,6 +162,19 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     });
   }, [invoices, searchQuery, dashboardSearchAmount]);
 
+  const dashboardMatchingClients = useMemo(() => {
+    if (!searchQuery.trim()) return [];
+    const q = searchQuery.toLowerCase().trim();
+    return clients.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.contactPerson || "").toLowerCase().includes(q) ||
+        (c.city || "").toLowerCase().includes(q) ||
+        (c.phone || "").toLowerCase().includes(q) ||
+        (c.email || "").toLowerCase().includes(q)
+    );
+  }, [clients, searchQuery]);
+
   // Filtrage selon la période sélectionnée (Demande expresse utilisateur & capture)
   const filteredInvoicesByDate = useMemo(() => {
     // Si une plage personnalisée est définie (Date début et/ou Date fin de la capture utilisateur)
@@ -190,16 +227,20 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState<boolean>(false);
   const [isAiAssistantOpen, setIsAiAssistantOpen] = useState<boolean>(false);
+  const [customDisplayName, setCustomDisplayName] = useState<string>("");
+  const [isEditingDisplayName, setIsEditingDisplayName] = useState<boolean>(false);
+  const [displayNameDraft, setDisplayNameDraft] = useState<string>("");
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3800);
   };
 
-  // Initialisation de l'onglet depuis l'URL
+  // Initialisation de l'onglet depuis l'URL (pathname ou ?tab= sans lire searchParams en synchrone Next.js 16)
   useEffect(() => {
     if (typeof window !== "undefined") {
       const path = window.location.pathname.replace(/^\//, "").split("/")[0];
+      const queryTab = new URLSearchParams(window.location.search).get("tab") || "";
       const validTabs = [
         "dashboard",
         "invoices",
@@ -212,6 +253,8 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
       ];
       if (validTabs.includes(path)) {
         setCurrentTab(path);
+      } else if (validTabs.includes(queryTab)) {
+        setCurrentTab(queryTab);
       }
     }
   }, []);
@@ -231,80 +274,106 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     }
   };
 
-  // Écoute de la session Supabase Auth (Connexion / Création de compte / Déconnexion)
+  // Écoute de la session Supabase Auth vérifiée côté serveur (getUser(), zéro confiance localStorage)
   useEffect(() => {
     let mounted = true;
 
-    // Récupération de la session locale de secours
-    const getLocalUser = (): User | null => {
-      if (typeof window === "undefined") return null;
-      try {
-        const raw = window.localStorage.getItem("izifacture_auth_user");
-        return raw ? (JSON.parse(raw) as User) : null;
-      } catch {
-        return null;
+    // Si redirigé depuis le proxy d'auth vers /?auth=login, ouvrir directement la page de connexion
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const authParam = params.get("auth");
+      if (authParam === "login" || authParam === "signup") {
+        setPublicView(authParam);
+      }
+    }
+
+    const hydrateLocalCacheForVerifiedUser = (verifiedUser: User) => {
+      const cachedComp = readCachedCompanyProfile(verifiedUser.id, verifiedUser.email);
+      if (cachedComp) {
+        setCompanies([cachedComp]);
+        setActiveCompany(cachedComp);
+      } else {
+        setActiveCompany(buildCleanCompany(verifiedUser));
+      }
+      const cachedInvs = readCachedInvoices(verifiedUser.id, verifiedUser.email);
+      if (cachedInvs.length > 0) setInvoices(cachedInvs);
+      const cachedCls = readCachedClients(verifiedUser.id, verifiedUser.email);
+      if (cachedCls.length > 0) setClients(cachedCls);
+      const em = (verifiedUser.email || "").trim().toLowerCase();
+      if (em && typeof window !== "undefined") {
+        try {
+          const savedName = window.localStorage.getItem(`izifacture_user_fullname_${em}`) || "";
+          if (savedName.trim()) setCustomDisplayName(savedName.trim());
+        } catch {}
       }
     };
 
-    // Timeout de sécurité pour éviter de rester bloqué sur l'écran de chargement
-    const safetyTimer = setTimeout(() => {
-      if (mounted) {
-        const fallback = getLocalUser();
-        if (fallback) setAuthUser(fallback);
-        setIsAuthChecking(false);
-      }
-    }, 900);
-
     supabase.auth
-      .getSession()
-      .then(({ data }) => {
+      .getUser()
+      .then(({ data, error }) => {
         if (!mounted) return;
-        clearTimeout(safetyTimer);
-        const resolved = data.session?.user ?? getLocalUser() ?? null;
-        setAuthUser(resolved);
+        const verifiedUser = !error && data.user ? data.user : null;
+        if (verifiedUser) {
+          hydrateLocalCacheForVerifiedUser(verifiedUser);
+        }
+        setAuthUser(verifiedUser);
         setIsAuthChecking(false);
       })
       .catch(() => {
         if (mounted) {
-          clearTimeout(safetyTimer);
-          const fallback = getLocalUser();
-          setAuthUser(fallback);
+          setAuthUser(null);
           setIsAuthChecking(false);
         }
       });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
-      clearTimeout(safetyTimer);
-      const nextUser = session?.user ?? getLocalUser() ?? null;
-      setAuthUser(nextUser);
-      setIsAuthChecking(false);
 
-      if (!nextUser) {
+      if (event === "PASSWORD_RECOVERY" && typeof window !== "undefined") {
+        window.location.href = "/reset-password";
+        return;
+      }
+
+      if (event === "SIGNED_OUT" || !session?.user) {
+        if (event === "SIGNED_OUT") {
+          purgeLocalWorkspaceStorage();
+        }
+        setAuthUser(null);
+        setIsAuthChecking(false);
+        setWorkspaceReady(false);
         setInvoices([]);
         setClients([]);
         setCompanies([]);
         setSelectedInvoice(null);
         setEditingInvoice(null);
         setActiveCompany(buildCleanCompany(null));
+        return;
+      }
+
+      const nextUser = session.user;
+      hydrateLocalCacheForVerifiedUser(nextUser);
+      setAuthUser(nextUser);
+      setIsAuthChecking(false);
+
+      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") {
+        setAuthSyncVersion((v) => v + 1);
       }
     });
 
     return () => {
       mounted = false;
-      clearTimeout(safetyTimer);
       subscription.unsubscribe();
     };
   }, []);
 
-  // Chargement des données réelles de l'utilisateur connecté depuis Supabase
+  // Chargement complet depuis la base de données avec Skeleton Loaders (zéro affichage à "0" avant réception BDD)
   useEffect(() => {
     if (!authUser?.id) return;
     let isMounted = true;
 
-    async function loadUserWorkspace(user: User) {
+    async function syncUserWorkspace(user: User) {
       try {
         setIsDbLoading(true);
         const metaCompanyName =
@@ -314,50 +383,70 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
 
         const [dbCompanies, dbClients, dbInvoices] = await Promise.all([
           ensureUserCompany(user.id, metaCompanyName, user.email),
-          fetchClients(user.id),
-          fetchInvoices(user.id),
+          fetchClients(user.id, user.email),
+          fetchInvoices(user.id, user.email),
         ]);
 
         if (!isMounted) return;
 
+        const cachedLocal = readCachedCompanyProfile(user.id, user.email);
         const primaryComp =
           dbCompanies && dbCompanies.length > 0
-            ? dbCompanies[0]
-            : buildCleanCompany(user);
+            ? {
+                ...dbCompanies[0],
+                ...(cachedLocal && cachedLocal.id === dbCompanies[0].id ? cachedLocal : {}),
+              }
+            : cachedLocal || buildCleanCompany(user);
 
+        writeLocalCompanyProfile(user.id, primaryComp, user.email);
         setCompanies(dbCompanies.length > 0 ? dbCompanies : [primaryComp]);
         setActiveCompany(primaryComp);
-        setClients(dbClients || []);
 
-        const hydratedInvoices = (dbInvoices || []).map((inv) => ({
+        const cachedClientsLocal = readCachedClients(user.id, user.email);
+        const dbClientIds = new Set(dbClients.map((c) => c.id));
+        const mergedClients = [
+          ...cachedClientsLocal.filter((c) => !dbClientIds.has(c.id)),
+          ...dbClients,
+        ];
+        writeCachedClients(user.id, mergedClients, user.email);
+        setClients(mergedClients);
+
+        const dbHydrated = (dbInvoices || []).map((inv) => ({
           ...inv,
-          company:
-            (dbCompanies || []).find(
-              (c) => c.name === inv.companyName || c.id === inv.company?.id
-            ) || primaryComp,
-          companyName: inv.companyName || primaryComp.name,
+          company: primaryComp,
+          companyName: primaryComp.name,
         }));
+        const cachedInvoicesLocal = readCachedInvoices(user.id, user.email).map((inv) => ({
+          ...inv,
+          company: primaryComp,
+          companyName: primaryComp.name,
+        }));
+        const dbMap = new Map(dbHydrated.map((i) => [i.id, i]));
+        const localOnly = cachedInvoicesLocal.filter((i) => !dbMap.has(i.id));
+        const mergedInvoices = [...localOnly, ...dbHydrated];
 
-        setInvoices(hydratedInvoices);
-        setSelectedInvoice((prev) =>
-          prev
-            ? hydratedInvoices.find((i) => i.id === prev.id) ||
-            hydratedInvoices[0] ||
-            null
-            : hydratedInvoices[0] || null
+        writeCachedInvoices(user.id, mergedInvoices, user.email);
+        setInvoices(mergedInvoices);
+        setSelectedInvoice((sel) =>
+          sel
+            ? mergedInvoices.find((i) => i.id === sel.id) || mergedInvoices[0] || null
+            : mergedInvoices[0] || null
         );
-      } catch (err) {
-        console.warn("Erreur chargement espace utilisateur:", err);
+      } catch {
+        // Synchronisation différée : données locales actives
       } finally {
-        if (isMounted) setIsDbLoading(false);
+        if (isMounted) {
+          setIsDbLoading(false);
+          setWorkspaceReady(true);
+        }
       }
     }
 
-    loadUserWorkspace(authUser);
+    syncUserWorkspace(authUser);
     return () => {
       isMounted = false;
     };
-  }, [authUser?.id]);
+  }, [authUser?.id, authSyncVersion]);
 
   const handleLogout = () => {
     setShowLogoutConfirm(true);
@@ -366,18 +455,20 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
   const confirmLogout = async () => {
     setShowLogoutConfirm(false);
     try {
-      if (typeof window !== "undefined") {
-        window.localStorage.removeItem("izifacture_auth_user");
-      }
       await supabase.auth.signOut();
     } catch {}
+    // Purge complète de toutes les données sensibles en cache local (factures, clients, entreprise, équipe, IA)
+    purgeLocalWorkspaceStorage();
+    setWorkspaceReady(false);
     setAuthUser(null);
+    setCustomDisplayName("");
     setPublicView("landing");
     setInvoices([]);
     setClients([]);
     setCompanies([]);
     setSelectedInvoice(null);
     setEditingInvoice(null);
+    setActiveCompany(buildCleanCompany(null));
     handleTabChange("dashboard");
     showToast("Vous avez été déconnecté avec succès.");
   };
@@ -455,21 +546,19 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     return { nextClients: baseClients, matchedClient: null };
   };
 
-  // 1. Enregistrer / Mettre à jour une facture dans Supabase
+  // 1. Enregistrer / Modifier une facture instantanément (optimiste + synchro Supabase en arrière-plan)
   const handleSaveInvoice = async (
     savedInv: Invoice,
     options?: SaveInvoiceOptions
   ): Promise<boolean> => {
     if (!authUser) return false;
 
+    const effectiveNet = savedInv.netToPay ?? savedInv.totalTTC ?? 0;
     const enrichedInv: Invoice = {
       ...savedInv,
       company: savedInv.company || activeCompany,
       companyName: savedInv.companyName || activeCompany.name,
-      paidAmount:
-        savedInv.status === "payee"
-          ? savedInv.paidAmount || savedInv.netToPay || savedInv.totalTTC
-          : savedInv.paidAmount || 0,
+      paidAmount: savedInv.status === "payee" ? effectiveNet : 0,
     };
 
     const exists = invoices.some((i) => i.id === enrichedInv.id);
@@ -477,7 +566,9 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
       ? invoices.map((i) => (i.id === enrichedInv.id ? enrichedInv : i))
       : [enrichedInv, ...invoices];
 
+    // Mise à jour immédiate de l'état et du cache local (0ms, par ID + email)
     setInvoices(nextInvoices);
+    writeCachedInvoices(authUser.id, nextInvoices, authUser.email);
 
     const { nextClients, matchedClient } = computeSyncedClient(
       enrichedInv.clientName,
@@ -488,56 +579,49 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
         phone: enrichedInv.clientPhone,
         city: enrichedInv.clientCity,
         address: enrichedInv.clientAddress,
-        contactPerson: (enrichedInv as any).clientContactPerson,
-        nif: (enrichedInv as any).clientNif,
+        contactPerson: enrichedInv.clientContactPerson,
+        nif: enrichedInv.clientNif,
       }
     );
     setClients(nextClients);
+    writeCachedClients(authUser.id, nextClients, authUser.email);
     setSelectedInvoice(enrichedInv);
 
-    setIsSyncing(true);
-    try {
-      // Sauvegarder le client d'abord pour garantir l'intégrité de la clé étrangère client_id
-      let validClientId: string | null = null;
-      if (matchedClient) {
-        const clientSaved = await upsertClient(matchedClient, {
+    // Si on reste en édition après modification, garder editingInvoice synchronisé sur la même facture
+    if (options?.navigateTo === "stay" && exists) {
+      setEditingInvoice(enrichedInv);
+    }
+
+    const targetNav = options?.navigateTo ?? "invoices";
+    if (targetNav !== "stay") {
+      setEditingInvoice(null);
+      setPreselectedClientId(null);
+      handleTabChange(targetNav);
+    }
+
+    // Synchronisation Supabase silencieuse en arrière-plan (ne bloque jamais l'utilisateur)
+    void (async () => {
+      try {
+        await upsertCompany(activeCompany, authUser.id);
+        let validClientId: string | null = null;
+        if (matchedClient) {
+          const clientSaved = await upsertClient(matchedClient, {
+            userId: authUser.id,
+            companyId: activeCompany.id,
+          });
+          if (clientSaved) validClientId = matchedClient.id;
+        }
+        await upsertInvoice(enrichedInv, {
           userId: authUser.id,
           companyId: activeCompany.id,
+          clientId: validClientId,
         });
-        if (clientSaved) {
-          validClientId = matchedClient.id;
-        }
+      } catch {
+        // Déjà persisté dans localStorage
       }
+    })();
 
-      const ok = await upsertInvoice(enrichedInv, {
-        userId: authUser.id,
-        companyId: activeCompany.id,
-        clientId: validClientId,
-      });
-
-      if (ok) {
-        showToast(
-          `Facture ${enrichedInv.number} enregistrée (${formatFCFA(
-            enrichedInv.netToPay || enrichedInv.totalTTC
-          )})`
-        );
-      } else {
-        showToast(
-          `Attention : erreur de synchronisation Supabase pour ${enrichedInv.number}`
-        );
-      }
-
-      const targetNav = options?.navigateTo ?? "invoices";
-      if (targetNav !== "stay") {
-        setEditingInvoice(null);
-        setPreselectedClientId(null);
-        handleTabChange(targetNav);
-      }
-
-      return ok;
-    } finally {
-      setIsSyncing(false);
-    }
+    return true;
   };
 
   // 2. Supprimer une facture
@@ -546,6 +630,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     const target = invoices.find((i) => i.id === id);
     const nextInvoices = invoices.filter((i) => i.id !== id);
     setInvoices(nextInvoices);
+    writeCachedInvoices(authUser.id, nextInvoices, authUser.email);
 
     if (target) {
       const { nextClients, matchedClient } = computeSyncedClient(
@@ -554,24 +639,31 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
         clients
       );
       setClients(nextClients);
+      writeCachedClients(authUser.id, nextClients, authUser.email);
       if (matchedClient) {
-        upsertClient(matchedClient, {
+        void upsertClient(matchedClient, {
           userId: authUser.id,
           companyId: activeCompany.id,
-        }).catch(() => { });
+        });
       }
     }
 
-    showToast(`Facture ${target?.number || id} supprimée.`);
     setSelectedInvoice(nextInvoices[0] || null);
     handleTabChange("invoices");
+    setActionDialog({
+      isOpen: true,
+      title: t.dialogInvoiceDeletedTitle || "Facture supprimée",
+      badgeText: target?.number ? localizeDigits(target.number, lang) : undefined,
+      message: target
+        ? `${t.dialogInvoiceDeletedDesc || "La facture a bien été supprimée."} (${localizeDigits(target.number, lang)})`
+        : t.dialogInvoiceDeletedDesc || "La facture a bien été supprimée.",
+      icon: "check",
+    });
 
-    setIsSyncing(true);
-    await removeInvoiceFromDb(id, authUser.id);
-    setIsSyncing(false);
+    void removeInvoiceFromDb(id, authUser.id);
   };
 
-  // 3. Changer le statut d'une facture
+  // 3. Changer le statut d'une facture (instantané + dialogue épuré)
   const handleUpdateStatus = async (id: string, newStatus: InvoiceStatus) => {
     if (!authUser) return;
     const target = invoices.find((inv) => inv.id === id);
@@ -580,13 +672,14 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
         ? target.netToPay || target.totalTTC || 0
         : 0;
 
-    setInvoices((prev) =>
-      prev.map((inv) =>
-        inv.id === id
-          ? { ...inv, status: newStatus, paidAmount: updatedPaidAmount }
-          : inv
-      )
+    const nextInvoices = invoices.map((inv) =>
+      inv.id === id
+        ? { ...inv, status: newStatus, paidAmount: updatedPaidAmount }
+        : inv
     );
+    setInvoices(nextInvoices);
+    writeCachedInvoices(authUser.id, nextInvoices, authUser.email);
+
     if (selectedInvoice && selectedInvoice.id === id) {
       setSelectedInvoice({
         ...selectedInvoice,
@@ -601,11 +694,19 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
       en_retard: t.statusOverdue || "En retard",
       brouillon: t.statusDraft || "Brouillon",
     };
-    showToast(`Statut mis à jour : ${statusLabels[newStatus] || newStatus}`);
 
-    setIsSyncing(true);
-    await updateDbInvoiceStatus(id, newStatus, authUser.id, updatedPaidAmount);
-    setIsSyncing(false);
+    const statusLabel = statusLabels[newStatus] || newStatus;
+    setActionDialog({
+      isOpen: true,
+      title: t.dialogStatusUpdatedTitle || "Statut mis à jour",
+      badgeText: target?.number ? localizeDigits(target.number, lang) : undefined,
+      message: target
+        ? `${localizeDigits(target.number, lang)} (${target.clientName}) — ${t.dialogStatusUpdatedDesc || "Statut actuel :"} ${statusLabel}`
+        : `${t.dialogStatusUpdatedDesc || "Statut actuel :"} ${statusLabel}`,
+      icon: "status",
+    });
+
+    void updateDbInvoiceStatus(id, newStatus, authUser.id, updatedPaidAmount);
   };
 
   const handleSelectInvoice = (inv: Invoice) => {
@@ -625,41 +726,56 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     handleTabChange("create-invoice");
   };
 
-  // Gestion Clients (Supabase)
+  // Gestion Clients (Optimiste + Cache local + Synchro Supabase)
   const handleAddClient = async (newClient: Client) => {
     if (!authUser) return;
-    setClients((prev) => [newClient, ...prev]);
-    showToast(`Client ${newClient.name} ajouté.`);
-    setIsSyncing(true);
-    await upsertClient(newClient, {
+    const nextClients = [newClient, ...clients];
+    setClients(nextClients);
+    writeCachedClients(authUser.id, nextClients, authUser.email);
+    setActionDialog({
+      isOpen: true,
+      title: t.dialogClientAddedTitle || "Client enregistré",
+      message: `${newClient.name} — ${t.dialogClientAddedDesc || "Le client a bien été ajouté à votre répertoire."}`,
+      icon: "check",
+    });
+    void upsertClient(newClient, {
       userId: authUser.id,
       companyId: activeCompany.id,
     });
-    setIsSyncing(false);
   };
 
   const handleUpdateClient = async (updatedClient: Client) => {
     if (!authUser) return;
-    setClients((prev) =>
-      prev.map((c) => (c.id === updatedClient.id ? updatedClient : c))
+    const nextClients = clients.map((c) =>
+      c.id === updatedClient.id ? updatedClient : c
     );
-    showToast(`Fiche client ${updatedClient.name} mise à jour.`);
-    setIsSyncing(true);
-    await upsertClient(updatedClient, {
+    setClients(nextClients);
+    writeCachedClients(authUser.id, nextClients, authUser.email);
+    setActionDialog({
+      isOpen: true,
+      title: t.dialogClientUpdatedTitle || "Client mis à jour",
+      message: `${updatedClient.name} — ${t.dialogClientUpdatedDesc || "Les informations du client ont bien été enregistrées."}`,
+      icon: "check",
+    });
+    void upsertClient(updatedClient, {
       userId: authUser.id,
       companyId: activeCompany.id,
     });
-    setIsSyncing(false);
   };
 
   const handleDeleteClient = async (id: string) => {
     if (!authUser) return;
     const cl = clients.find((c) => c.id === id);
-    setClients((prev) => prev.filter((c) => c.id !== id));
-    showToast(`Client ${cl?.name || id} supprimé.`);
-    setIsSyncing(true);
-    await removeClientFromDb(id, authUser.id);
-    setIsSyncing(false);
+    const nextClients = clients.filter((c) => c.id !== id);
+    setClients(nextClients);
+    writeCachedClients(authUser.id, nextClients, authUser.email);
+    setActionDialog({
+      isOpen: true,
+      title: t.dialogClientDeletedTitle || "Client supprimé",
+      message: `${cl?.name || ""} — ${t.dialogClientDeletedDesc || "La fiche client a bien été supprimée."}`,
+      icon: "check",
+    });
+    void removeClientFromDb(id, authUser.id);
   };
 
   const handleCreateInvoiceForClient = (client: Client) => {
@@ -668,27 +784,83 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     handleTabChange("create-invoice");
   };
 
-  // Sauvegarde Paramètres Entreprise (Supabase)
+  // Sauvegarde Paramètres Entreprise (Supabase + Cache local immédiat)
   const handleSaveCompany = async (updated: CompanyProfile) => {
     if (!authUser) return;
-    const exists = companies.some((c) => c.id === updated.id);
+    const normalized: CompanyProfile = {
+      ...updated,
+      stampUrl: undefined,
+      bankAccount: undefined,
+      showStamp: false,
+      showStampOnInvoice: false,
+      showBankDetailsOnInvoice: false,
+      showLegalMentionsOnInvoice: true,
+      invoiceTemplateId:
+        updated.invoiceTemplateId &&
+        ["tpl-1", "tpl-2", "tpl-3", "tpl-4"].includes(updated.invoiceTemplateId)
+          ? updated.invoiceTemplateId
+          : "tpl-1",
+      profileConfigured: true,
+    };
+    const exists = companies.some((c) => c.id === normalized.id);
     setCompanies(
       exists
-        ? companies.map((c) => (c.id === updated.id ? updated : c))
-        : [...companies, updated]
+        ? companies.map((c) => (c.id === normalized.id ? normalized : c))
+        : [...companies, normalized]
     );
-    setActiveCompany(updated);
-    setInvoices((prev) =>
-      prev.map((inv) =>
-        !inv.company || inv.company.id === updated.id
-          ? { ...inv, company: updated, companyName: updated.name }
-          : inv
-      )
+    setActiveCompany(normalized);
+    writeLocalCompanyProfile(authUser.id, normalized, authUser.email);
+    setInvoices((prev) => {
+      const updatedInvs = prev.map((inv) => ({
+        ...inv,
+        company: normalized,
+        companyName: normalized.name,
+        templateId: normalized.invoiceTemplateId || inv.templateId,
+      }));
+      writeCachedInvoices(authUser.id, updatedInvs, authUser.email);
+      return updatedInvs;
+    });
+    setSelectedInvoice((prev) =>
+      prev
+        ? {
+            ...prev,
+            company: normalized,
+            companyName: normalized.name,
+            templateId: normalized.invoiceTemplateId || prev.templateId,
+          }
+        : prev
     );
-    setIsSyncing(true);
-    await upsertCompany(updated, authUser.id);
-    setIsSyncing(false);
+    void upsertCompany(normalized, authUser.id);
   };
+
+  // Vérifie si l'utilisateur a déjà configuré ses informations dans Paramètres
+  const isCompanyConfigured = useMemo(() => {
+    if (activeCompany.profileConfigured) return true;
+    const hasCustomName =
+      Boolean(activeCompany.name?.trim()) &&
+      activeCompany.name.trim().toLowerCase() !== "mon entreprise";
+    const hasKeyInfo = Boolean(
+      activeCompany.address?.trim() ||
+        activeCompany.phone?.trim() ||
+        activeCompany.nif?.trim() ||
+        activeCompany.rccm?.trim() ||
+        activeCompany.logoUrl
+    );
+    return hasCustomName && hasKeyInfo;
+  }, [activeCompany]);
+
+  // Synchroniser le nom personnalisé sauvegardé localement dès que l'utilisateur connecté change
+  // (TOUJOURS placé AVANT les `return` conditionnels pour respecter la Règle des Hooks React)
+  useEffect(() => {
+    const em = (authUser?.email || "").trim().toLowerCase();
+    if (!em || typeof window === "undefined") return;
+    try {
+      const savedName = window.localStorage.getItem(`izifacture_user_fullname_${em}`) || "";
+      if (savedName.trim()) {
+        setCustomDisplayName(savedName.trim());
+      }
+    } catch {}
+  }, [authUser?.email]);
 
   // Écran de vérification initiale de session (sécurisé avec styles inline + classes Tailwind)
   if (isAuthChecking) {
@@ -759,12 +931,9 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
         onBack={() => setPublicView("landing")}
         onAuthenticated={(user) => {
           if (user) {
+            setWorkspaceReady(false);
             setAuthUser(user);
-            try {
-              if (typeof window !== "undefined") {
-                window.localStorage.setItem("izifacture_auth_user", JSON.stringify(user));
-              }
-            } catch {}
+            setAuthSyncVersion((v) => v + 1);
           }
           setPublicView("landing");
         }}
@@ -772,12 +941,69 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     );
   }
 
-  const userFullName =
-    (typeof authUser.user_metadata?.full_name === "string" &&
-      authUser.user_metadata.full_name.trim()) ||
-    authUser.email?.split("@")[0] ||
-    "Utilisateur";
-  const firstName = userFullName.split(/\s+/)[0] || "Utilisateur";
+  // Résolution intelligente du nom du propriétaire du compte (JAMAIS l'email brut ni "vous" !)
+  const cleanEmailKey = (authUser.email || "").trim().toLowerCase();
+  const emailHandle = cleanEmailKey.split("@")[0] || "";
+  const metaFullName =
+    typeof authUser.user_metadata?.full_name === "string"
+      ? authUser.user_metadata.full_name.trim()
+      : typeof authUser.user_metadata?.name === "string"
+      ? authUser.user_metadata.name.trim()
+      : typeof authUser.user_metadata?.display_name === "string"
+      ? authUser.user_metadata.display_name.trim()
+      : "";
+  const isMetaRealName = Boolean(
+    metaFullName &&
+      metaFullName.toLowerCase() !== emailHandle &&
+      !metaFullName.includes("@")
+  );
+  const signatoryName = (() => {
+    const sig = (activeCompany.signatory || "").trim();
+    if (
+      !sig ||
+      /^(pour\s+la|pour\s+le|la\s+direction|le\s+g[ée]rant|le\s+directeur|direction)/i.test(sig)
+    ) {
+      return "";
+    }
+    return sig;
+  })();
+
+  const companyDisplayName =
+    activeCompany.name && activeCompany.name.trim() && activeCompany.name.trim() !== "Mon Entreprise"
+      ? activeCompany.name.trim()
+      : "";
+
+  const resolvedRealName =
+    customDisplayName.trim() ||
+    (isMetaRealName ? metaFullName : "") ||
+    signatoryName;
+
+  const ownerDisplayName =
+    resolvedRealName ||
+    companyDisplayName ||
+    "Propriétaire";
+
+  const userFullName = ownerDisplayName;
+  const firstName = ownerDisplayName.split(/\s+/).slice(0, 3).join(" ");
+
+  const handleSaveDisplayName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = displayNameDraft.trim();
+    if (!cleaned) {
+      setIsEditingDisplayName(false);
+      return;
+    }
+    setCustomDisplayName(cleaned);
+    setIsEditingDisplayName(false);
+    if (typeof window !== "undefined" && cleanEmailKey) {
+      try {
+        window.localStorage.setItem(`izifacture_user_fullname_${cleanEmailKey}`, cleaned);
+      } catch {}
+    }
+    try {
+      await supabase.auth.updateUser({ data: { full_name: cleaned } });
+    } catch {}
+  };
 
   const DATE_FILTER_LABELS: Record<string, string> = {
     all: "Filtrer par date",
@@ -798,7 +1024,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
   const totalPaidAmount = filteredInvoicesByDate
     .filter((inv) => inv.status === "payee")
     .reduce(
-      (sum, inv) => sum + (inv.paidAmount || inv.netToPay || inv.totalTTC || 0),
+      (sum, inv) => sum + (inv.netToPay ?? inv.totalTTC ?? 0),
       0
     );
   const pendingAmount = filteredInvoicesByDate
@@ -866,13 +1092,23 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
 
   return (
     <div className="min-h-screen bg-[#f8f7f3] text-[#111522] flex flex-col lg:flex-row font-sans print:min-h-0 print:bg-white print:block w-full max-w-full overflow-x-hidden">
-      {/* Notification Toast */}
+      {/* Notification discrète en haut au centre (ne chevauche jamais le bouton Assistant IA) */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#111522] text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 border border-[#ffdc45]/30 animate-fade-in no-print">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#ffdc45] animate-ping" />
-          <span className="text-xs font-bold font-sans">{toastMessage}</span>
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[99990] max-w-[92vw] bg-white text-[#181B2C] px-4 py-2.5 rounded-full shadow-[0_12px_32px_rgba(15,23,42,0.14)] flex items-center gap-2.5 border border-slate-200/90 animate-dialog-card no-print">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+          <span className="text-xs font-semibold font-sans truncate">{toastMessage}</span>
         </div>
       )}
+
+      {/* Dialogue de confirmation épuré (statut, clients, suppressions — 100% multilingue) */}
+      <SuccessDialog
+        isOpen={actionDialog.isOpen}
+        title={actionDialog.title}
+        message={actionDialog.message}
+        badgeText={actionDialog.badgeText}
+        icon={actionDialog.icon || "check"}
+        onClose={() => setActionDialog((prev) => ({ ...prev, isOpen: false }))}
+      />
 
       {/* Navigation latérale */}
       <div className="no-print">
@@ -915,69 +1151,143 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
           />
         </div>
 
-        <main className="flex-1 p-3 sm:p-6 lg:p-8 pb-28 sm:pb-12 max-w-7xl w-full min-w-0 mx-auto space-y-6 print:p-0 print:m-0 print:max-w-none print:w-full box-border">
+        <main className="flex-1 p-3 sm:p-6 lg:p-8 pb-32 lg:pb-12 max-w-7xl w-full min-w-0 mx-auto space-y-6 print:p-0 print:m-0 print:max-w-none print:w-full box-border">
           {/* ========================================================= */}
           {/* 1. TABLEAU DE BORD LUMINEUX & AÉRÉ                        */}
           {/* ========================================================= */}
-          {currentTab === "dashboard" && (
+          {currentTab === "dashboard" && (!workspaceReady ? (
+            <DashboardSkeleton />
+          ) : (
             <div className="space-y-6 animate-fade-in">
-              {/* Message d'accueil lumineux + Sélecteur de date responsive */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              {/* Message d'accueil lumineux + Recherche mobile & Sélecteur de date compact */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
-                  <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#111522] tracking-tight">
-                    Bonjour, {firstName}
-                  </h1>
-                  <p className="text-xs sm:text-sm text-[#5f6571] mt-1 flex items-center gap-2">
+                  {isEditingDisplayName ? (
+                    <form
+                      onSubmit={handleSaveDisplayName}
+                      className="flex items-center gap-2 flex-wrap"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={displayNameDraft}
+                        onChange={(e) => setDisplayNameDraft(e.target.value)}
+                        placeholder="Votre prénom et nom (ex : Aïchatou)"
+                        className="px-3 py-1.5 bg-white border border-[#181B2C] rounded-xl text-sm font-semibold text-[#111522] focus:outline-none w-56 sm:w-64"
+                      />
+                      <button
+                        type="submit"
+                        className="px-3 py-1.5 rounded-xl bg-[#181B2C] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Valider
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingDisplayName(false)}
+                        className="px-2.5 py-1.5 rounded-xl text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#111522] tracking-tight">
+                        {t.greetingHello || "Bonjour"}, {firstName}
+                      </h1>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDisplayNameDraft(resolvedRealName || ownerDisplayName);
+                          setIsEditingDisplayName(true);
+                        }}
+                        title={t.addNameBtn || "Modifier le nom du propriétaire"}
+                        aria-label={t.addNameBtn || "Modifier le nom du propriétaire"}
+                        className="w-7 h-7 rounded-full text-slate-400 hover:text-[#111522] hover:bg-white border border-transparent hover:border-slate-200 flex items-center justify-center transition cursor-pointer"
+                      >
+                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M12 20h9" />
+                          <path d="M16.5 3.5a2.121 2.121 0 113 3L7 19l-4 1 1-4L16.5 3.5z" />
+                        </svg>
+                      </button>
+                    </div>
+                  )}
+                  <p className="text-xs sm:text-sm text-[#5f6571] mt-1 flex items-center gap-2 flex-wrap">
                     <span>
-                      Suivez vos factures, encaissements et clients en temps réel.
+                      {t.dashboardRealtimeSubtitle || "Suivez vos factures, encaissements et clients en temps réel."}
                     </span>
                     {(isDbLoading || isSyncing) && (
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#332900] bg-[#fff0a6] px-2.5 py-0.5 rounded-full border border-[#ffe36a]">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#111522] animate-ping" />
-                        Synchronisation...
+                        ...
                       </span>
                     )}
                   </p>
                 </div>
 
-                {/* Sélecteur de période & calendrier interactif déplaçable */}
-                <DateRangePicker
-                  startDate={dateFilterStart}
-                  endDate={dateFilterEnd}
-                  onChange={(start, end) => {
-                    setDateFilterStart(start);
-                    setDateFilterEnd(end);
-                    if (!start && !end) {
+                {/* Barre mobile : Recherche (flex-1) + Filtre Date compact côte à côte */}
+                <div className="flex items-center gap-2 w-full md:w-auto">
+                  <div className="relative flex-1 min-w-0 md:hidden">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#5f6571]">
+                      <IconSearch className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={t.searchPlaceholder || "Facture, client, montant..."}
+                      className="w-full pl-9 pr-8 py-2 text-xs bg-white text-[#111522] placeholder-[#697080] font-medium rounded-xl border border-[#e4e2d9] focus:border-[#111522] focus:outline-none focus:ring-2 focus:ring-[#ffdc45]/40 transition"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-[#5f6571] hover:text-[#111522]"
+                        aria-label="Effacer la recherche"
+                      >
+                        <IconClose className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Sélecteur de période compact */}
+                  <DateRangePicker
+                    startDate={dateFilterStart}
+                    endDate={dateFilterEnd}
+                    onChange={(start, end) => {
+                      setDateFilterStart(start);
+                      setDateFilterEnd(end);
+                      if (!start && !end) {
+                        setSelectedDateRange("all");
+                      } else if (start === end) {
+                        setSelectedDateRange("day");
+                      } else {
+                        setSelectedDateRange("custom");
+                      }
+                    }}
+                    onClear={() => {
+                      setDateFilterStart("");
+                      setDateFilterEnd("");
                       setSelectedDateRange("all");
-                    } else if (start === end) {
-                      setSelectedDateRange("day");
-                    } else {
-                      setSelectedDateRange("custom");
-                    }
-                  }}
-                  onClear={() => {
-                    setDateFilterStart("");
-                    setDateFilterEnd("");
-                    setSelectedDateRange("all");
-                  }}
-                  invoices={invoices}
-                />
+                    }}
+                    invoices={invoices}
+                  />
+                </div>
               </div>
 
-              {/* ── BANNIÈRE DE RECHERCHE & RAPPROCHEMENT INTELLIGENT DU DASHBOARD ── */}
+              {/* ── BANNIÈRE DE RECHERCHE & RAPPROCHEMENT INTELLIGENT DU DASHBOARD (100% MULTILINGUE) ── */}
               {searchQuery.trim() && (
                 <div className="p-4 sm:p-5 rounded-3xl bg-[#111522] text-white shadow-xl shadow-[#111522]/25 border border-white/10 space-y-4 animate-in fade-in duration-200">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#ffdc45]/15 text-[#ffdc45] border border-[#ffdc45]/30">
-                        🔍 Recherche Dashboard
+                        {t.searchDashboardBadge || "Recherche"}
                       </span>
                       <span className="text-xs sm:text-sm font-bold text-white">
-                        Résultats pour &laquo; <strong className="text-[#ffdc45] font-mono">{searchQuery}</strong> &raquo;
+                        {t.resultsFor || "Résultats pour"} &laquo; <strong className="text-[#ffdc45] font-mono">{localizeDigits(searchQuery, lang)}</strong> &raquo;
                       </span>
                       {dashboardSearchAmount && (
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-extrabold bg-[#191f30] text-[#ffdc45] border border-white/10">
-                          Montant cible : {formatFCFA(dashboardSearchAmount)}
+                          {t.targetAmountLabel || "Montant cible :"} {formatMoneyLang(dashboardSearchAmount, lang)}
                         </span>
                       )}
                     </div>
@@ -986,183 +1296,241 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                       onClick={() => setSearchQuery("")}
                       className="px-3 py-1.5 rounded-xl bg-[#191f30] hover:bg-[#1b253d] text-[#c4c7d1] hover:text-white text-xs font-bold transition active:scale-95 border border-white/10 self-start sm:self-auto cursor-pointer"
                     >
-                      ✕ Effacer la recherche
+                      ✕ {t.clearSearchBtn || "Effacer la recherche"}
                     </button>
                   </div>
 
-                  {/* CAS 1 : Regroupement de 2 ou 3 factures trouvé (Demande expresse de l'utilisateur) */}
+                  {/* CAS 1 : Regroupement intelligent de 2, 3, ..., N factures trouvé */}
                   {dashboardCombinations.length > 0 && dashboardSearchAmount ? (
                     <div className="space-y-3">
                       <div className="p-3.5 bg-[#191f30] rounded-2xl border border-[#ffdc45]/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="text-xs text-[#e5e6ea] leading-relaxed">
                           <strong className="text-[#ffdc45] text-sm block font-extrabold">
-                            ⚡ Regroupement intelligent de factures trouvé :
+                            ⚡ {t.smartComboFoundTitle || "Regroupement intelligent trouvé :"}
                           </strong>
                           <span>
                             {dashboardMatchingInvoices.length === 0
-                              ? `Aucune facture unique ne fait ${formatFCFA(dashboardSearchAmount)}, mais ces factures cumulées font exactement la somme de :`
-                              : `Ces factures combinées totalisent également la somme exacte de :`}
+                              ? (t.smartComboExactDesc || "Ces factures cumulées font exactement la somme de :")
+                              : (t.smartComboAlsoDesc || "Ces factures combinées totalisent également :")}
                           </span>
                         </div>
                         <span className="font-mono text-sm sm:text-base font-black text-[#ffdc45] shrink-0">
-                          = {formatFCFA(dashboardSearchAmount)}
+                          = {formatMoneyLang(dashboardSearchAmount, lang)}
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {dashboardCombinations.map((combo, idx) => (
-                          <div
-                            key={idx}
-                            className="p-3.5 rounded-2xl bg-[#141a2b] border border-white/10 space-y-2.5"
-                          >
-                            <div className="flex items-center justify-between text-xs font-bold flex-wrap gap-2">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[#ffdc45] font-extrabold">Proposition {idx + 1}</span>
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-[#d0d3dc] font-bold">
-                                  {combo.invoices.length} factures regroupées
-                                </span>
-                                {combo.label && (
-                                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#ffdc45]/20 text-[#ffdc45] border border-[#ffdc45]/30 font-bold">
-                                    {combo.label}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-right">
-                                <span className="font-mono font-black text-white text-xs">
-                                  {combo.isApproximate ? "≈ " : "Total = "} {formatFCFA(combo.total)}
-                                </span>
-                                {combo.isApproximate && combo.difference !== undefined && combo.difference > 0 && (
-                                  <span className="text-[10px] text-[#ffe879] block font-normal">
-                                    (Écart : {formatFCFA(combo.difference)})
-                                  </span>
-                                )}
-                              </div>
-                            </div>
+                        {dashboardCombinations.map((combo, idx) => {
+                          const comboBadge =
+                            combo.labelKey === "all"
+                              ? (t.allInvoicesComboLabel || "Toutes les factures réunies")
+                              : combo.labelKey === "paid"
+                              ? (t.kpiTotalPaid || "Total Encaissé")
+                              : combo.labelKey === "pending"
+                              ? (t.kpiPending || "Factures en Attente")
+                              : combo.labelKey === "closest"
+                              ? (t.closestMatchLabel || "Regroupement le plus proche")
+                              : combo.label;
 
-                            <div className="space-y-2">
-                              {combo.invoices.map((inv, invIdx) => (
-                                <div key={inv.id} className="space-y-1">
-                                  {invIdx > 0 && (
-                                    <div className="flex items-center justify-center my-0.5">
-                                      <span className="w-5 h-5 rounded-full bg-white/10 text-[#ffdc45] text-xs font-bold flex items-center justify-center">
-                                        +
-                                      </span>
-                                    </div>
+                          return (
+                            <div
+                              key={idx}
+                              className="p-3.5 rounded-2xl bg-[#141a2b] border border-white/10 space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between text-xs font-bold flex-wrap gap-2">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-[#ffdc45] font-extrabold">
+                                    {t.proposalLabel || "Proposition"} {localizeDigits(idx + 1, lang)}
+                                  </span>
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-[#d0d3dc] font-bold">
+                                    {localizeDigits(combo.invoices.length, lang)} {t.groupedInvoicesLabel || "factures regroupées"}
+                                  </span>
+                                  {comboBadge && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#ffdc45]/20 text-[#ffdc45] border border-[#ffdc45]/30 font-bold">
+                                      {comboBadge}
+                                    </span>
                                   )}
-                                  <div
-                                    onClick={() => handleSelectInvoice(inv)}
-                                    className="flex items-center justify-between p-2.5 rounded-xl bg-[#0c111d] hover:bg-[#191f30] border border-white/10 hover:border-[#ffdc45]/60 cursor-pointer transition text-xs group"
-                                  >
-                                    <div className="min-w-0 pr-2">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="font-mono font-bold text-[#ffdc45] group-hover:underline">
-                                          {inv.number}
-                                        </span>
-                                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/10 text-[#c4c7d1]">
-                                          {inv.status === "payee" ? "Payée" : inv.status === "envoyee" ? "Envoyée" : "En retard"}
+                                </div>
+                                <div className="text-right">
+                                  <span className="font-mono font-black text-white text-xs">
+                                    {combo.isApproximate ? "≈ " : "= "} {formatMoneyLang(combo.total, lang)}
+                                  </span>
+                                  {combo.isApproximate && combo.difference !== undefined && combo.difference > 0 && (
+                                    <span className="text-[10px] text-[#ffe879] block font-normal">
+                                      ({t.differenceLabel || "Écart :"} {formatMoneyLang(combo.difference, lang)})
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                {combo.invoices.map((inv, invIdx) => {
+                                  const statusLabel =
+                                    inv.status === "payee"
+                                      ? (t.statusPaid || "Payée")
+                                      : inv.status === "envoyee"
+                                      ? (t.statusSent || "Envoyée")
+                                      : inv.status === "en_retard"
+                                      ? (t.statusOverdue || "En retard")
+                                      : (t.statusDraft || "Brouillon");
+                                  return (
+                                    <div key={inv.id} className="space-y-1">
+                                      {invIdx > 0 && (
+                                        <div className="flex items-center justify-center my-0.5">
+                                          <span className="w-5 h-5 rounded-full bg-white/10 text-[#ffdc45] text-xs font-bold flex items-center justify-center">
+                                            +
+                                          </span>
+                                        </div>
+                                      )}
+                                      <div
+                                        onClick={() => handleSelectInvoice(inv)}
+                                        className="flex items-center justify-between p-2.5 rounded-xl bg-[#0c111d] hover:bg-[#191f30] border border-white/10 hover:border-[#ffdc45]/60 cursor-pointer transition text-xs group"
+                                      >
+                                        <div className="min-w-0 pr-2">
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="font-mono font-bold text-[#ffdc45] group-hover:underline">
+                                              {localizeDigits(inv.number, lang)}
+                                            </span>
+                                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/10 text-[#c4c7d1]">
+                                              {statusLabel}
+                                            </span>
+                                          </div>
+                                          <span className="text-[#d0d3dc] text-[11px] truncate block mt-0.5">
+                                            {inv.clientName}
+                                          </span>
+                                        </div>
+                                        <span className="font-mono font-extrabold text-white text-xs shrink-0">
+                                          {formatMoneyLang(inv.netToPay ?? inv.totalTTC ?? 0, lang)}
                                         </span>
                                       </div>
-                                      <span className="text-[#d0d3dc] text-[11px] truncate block mt-0.5">
-                                        {inv.clientName}
-                                      </span>
                                     </div>
-                                    <span className="font-mono font-extrabold text-white text-xs shrink-0">
-                                      {formatFCFA(inv.paidAmount || inv.netToPay || inv.totalTTC)}
-                                    </span>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
+                                  );
+                                })}
+                              </div>
 
-                            <div className="pt-1 flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleTabChange("invoices")}
-                                className="w-full py-2 px-3 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-xs font-extrabold transition active:scale-95 flex items-center justify-center gap-1 cursor-pointer"
-                              >
-                                <span>📋 Voir ces factures dans la liste</span>
-                              </button>
+                              <div className="pt-1 flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleTabChange("invoices")}
+                                  className="w-full py-2 px-3 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-xs font-extrabold transition active:scale-95 flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  <span>{t.seeInvoicesInListBtn || "Voir ces factures dans la liste"}</span>
+                                </button>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
-                  ) : dashboardMatchingInvoices.length > 0 ? (
-                    /* CAS 2 : Factures uniques trouvées */
-                    <div className="space-y-2">
-                      <p className="text-xs text-[#d0d3dc] font-bold">
-                        {dashboardMatchingInvoices.length} facture(s) trouvée(s) :
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                        {dashboardMatchingInvoices.map((inv) => (
-                          <div
-                            key={inv.id}
-                            onClick={() => handleSelectInvoice(inv)}
-                            className="p-3 rounded-2xl bg-[#191f30] hover:bg-[#1b253d] border border-white/10 hover:border-[#ffdc45]/60 cursor-pointer transition flex items-center justify-between text-xs"
-                          >
-                            <div className="min-w-0 pr-2">
-                              <span className="font-mono font-bold text-[#ffdc45] block">{inv.number}</span>
-                              <span className="text-[#d0d3dc] text-[11px] truncate block">{inv.clientName}</span>
-                            </div>
-                            <span className="font-mono font-bold text-white shrink-0">
-                              {formatFCFA(inv.paidAmount || inv.netToPay || inv.totalTTC)}
-                            </span>
+                  ) : dashboardMatchingInvoices.length > 0 || dashboardMatchingClients.length > 0 ? (
+                    <div className="space-y-3">
+                      {dashboardMatchingInvoices.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-xs text-[#d0d3dc] font-bold">
+                            {localizeDigits(dashboardMatchingInvoices.length, lang)} {t.invoicesFoundLabel || "facture(s) trouvée(s) :"}
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                            {dashboardMatchingInvoices.map((inv) => (
+                              <div
+                                key={inv.id}
+                                onClick={() => handleSelectInvoice(inv)}
+                                className="p-3 rounded-2xl bg-[#191f30] hover:bg-[#1b253d] border border-white/10 hover:border-[#ffdc45]/60 cursor-pointer transition flex items-center justify-between text-xs"
+                              >
+                                <div className="min-w-0 pr-2">
+                                  <span className="font-mono font-bold text-[#ffdc45] block">{localizeDigits(inv.number, lang)}</span>
+                                  <span className="text-[#d0d3dc] text-[11px] truncate block">{inv.clientName}</span>
+                                </div>
+                                <span className="font-mono font-bold text-white shrink-0">
+                                  {formatMoneyLang(inv.netToPay ?? inv.totalTTC ?? 0, lang)}
+                                </span>
+                              </div>
+                            ))}
                           </div>
-                        ))}
-                      </div>
+                        </div>
+                      )}
+
+                      {dashboardMatchingClients.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-xs text-[#d0d3dc] font-bold">
+                            {localizeDigits(dashboardMatchingClients.length, lang)} {t.clientsFoundLabel || "client(s) trouvé(s) :"}
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                            {dashboardMatchingClients.map((cl) => (
+                              <div
+                                key={cl.id}
+                                onClick={() => handleTabChange("clients")}
+                                className="p-3 rounded-2xl bg-[#191f30] hover:bg-[#1b253d] border border-white/10 hover:border-[#ffdc45]/60 cursor-pointer transition flex items-center justify-between text-xs"
+                              >
+                                <div className="min-w-0 pr-2">
+                                  <span className="font-bold text-white block truncate">{cl.name}</span>
+                                  <span className="text-[#c4c7d1] text-[11px] truncate block">
+                                    {[cl.city, cl.phone].filter(Boolean).join(" · ") || cl.email || t.clientNameCol || "Client"}
+                                  </span>
+                                </div>
+                                <span className="font-mono font-bold text-[#ffdc45] shrink-0">
+                                  {formatMoneyLang(cl.totalBilled || 0, lang)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     /* CAS 3 : Aucun résultat */
                     <div className="p-4 bg-[#141a2b] rounded-2xl border border-white/10 text-center text-xs text-[#a2a8b5] space-y-1">
-                      <p>Aucune facture individuelle ni aucun regroupement de factures ne correspond au montant {dashboardSearchAmount ? formatFCFA(dashboardSearchAmount) : `« ${searchQuery} »`}.</p>
+                      <p>
+                        {t.noMatchForQuery || "Aucune facture ni aucun client ne correspond à"}{" "}
+                        {dashboardSearchAmount ? formatMoneyLang(dashboardSearchAmount, lang) : `« ${searchQuery} »`}.
+                      </p>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* 4 Cartes KPIs avec inversion Noir Obsidienne au clic (Inspirées fidèlement du Dashboard utilisateur) */}
+              {/* 4 Cartes KPIs avec inversion Noir Obsidienne au clic */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
                 <StatCard
                   type="paid"
-                  title="Total Encaissé"
+                  title={t.kpiTotalPaid || "Total Encaissé"}
                   amount={totalPaidAmount}
                   variation={`${paidCount}`}
                   isPositive={true}
-                  subtext="Sur la période sélectionnée"
+                  subtext={t.onSelectedPeriod || "Sur la période sélectionnée"}
                   count={paidCount}
                   isSelected={selectedKpi === "paid"}
                   onClick={() => setSelectedKpi("paid")}
                 />
                 <StatCard
                   type="pending"
-                  title="Factures en Attente"
+                  title={t.kpiPending || "Factures en Attente"}
                   amount={pendingAmount}
                   variation={`${pendingCount}`}
                   isPositive={true}
-                  subtext={`${pendingCount} facture(s) envoyée(s)`}
+                  subtext={`${localizeDigits(pendingCount, lang)} ${t.sentInvoicesSub || "facture(s) envoyée(s)"}`}
                   count={pendingCount}
                   isSelected={selectedKpi === "pending"}
                   onClick={() => setSelectedKpi("pending")}
                 />
                 <StatCard
                   type="overdue"
-                  title="En Retard"
+                  title={t.kpiOverdue || "En Retard"}
                   amount={overdueAmount}
                   variation={`${overdueCount}`}
                   isPositive={overdueAmount === 0}
-                  subtext={`${overdueCount} facture(s) en retard`}
+                  subtext={`${localizeDigits(overdueCount, lang)} ${t.overdueInvoicesSub || "facture(s) en retard"}`}
                   count={overdueCount}
                   isSelected={selectedKpi === "overdue"}
                   onClick={() => setSelectedKpi("overdue")}
                 />
                 <StatCard
                   type="clients"
-                  title="Total Clients"
+                  title={t.totalClients || "Total Clients"}
                   amount={clients.length}
                   unit=""
                   variation={`${clients.length}`}
                   isPositive={true}
-                  subtext={`${clients.length} clients enregistrés`}
+                  subtext={`${localizeDigits(clients.length, lang)} ${t.clientsRegisteredSub || "clients enregistrés"}`}
                   isSelected={selectedKpi === "clients"}
                   onClick={() => setSelectedKpi("clients")}
                 />
@@ -1173,16 +1541,16 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                 <div className="px-5 sm:px-7 py-5 border-b border-[#edece6] flex items-center justify-between gap-3">
                   <div>
                     <h2 className="font-serif text-lg sm:text-xl font-medium text-[#111522] tracking-tight flex items-center gap-2">
-                      <span>Factures Récentes</span>
+                      <span>{t.recentInvoicesTitle || "Factures Récentes"}</span>
                     </h2>
                     <p className="text-xs text-[#697080] mt-0.5">
                       {dateFilterStart && dateFilterEnd
-                        ? `Aperçu des ${displayInvoices.length} facture(s) du ${formatDisplayDateFR(dateFilterStart)} au ${formatDisplayDateFR(dateFilterEnd)}.`
+                        ? `${localizeDigits(displayInvoices.length, lang)} · ${localizeDigits(formatDisplayDateFR(dateFilterStart), lang)} → ${localizeDigits(formatDisplayDateFR(dateFilterEnd), lang)}`
                         : dateFilterStart
-                          ? `Aperçu des ${displayInvoices.length} facture(s) à partir du ${formatDisplayDateFR(dateFilterStart)}.`
+                          ? `${localizeDigits(displayInvoices.length, lang)} · ≥ ${localizeDigits(formatDisplayDateFR(dateFilterStart), lang)}`
                           : dateFilterEnd
-                            ? `Aperçu des ${displayInvoices.length} facture(s) jusqu'au ${formatDisplayDateFR(dateFilterEnd)}.`
-                            : "Aperçu de vos 5 dernières factures générées."}
+                            ? `${localizeDigits(displayInvoices.length, lang)} · ≤ ${localizeDigits(formatDisplayDateFR(dateFilterEnd), lang)}`
+                            : (t.recentInvoicesSubtitle || "Aperçu de vos 5 dernières factures générées.")}
                     </p>
                   </div>
                   <button
@@ -1190,7 +1558,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                     onClick={() => handleTabChange("invoices")}
                     className="px-3.5 py-2 rounded-full border border-[#e4e2d9] bg-[#f8f7f3] hover:bg-[#111522] hover:text-[#ffdc45] hover:border-[#111522] text-xs font-bold text-[#111522] transition active:scale-95 shrink-0 flex items-center gap-1.5 cursor-pointer"
                   >
-                    <span>Tout voir ↗</span>
+                    <span>{t.seeAllBtn || "Tout voir"} ↗</span>
                   </button>
                 </div>
 
@@ -1201,13 +1569,11 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                     </div>
                     <p className="text-sm font-bold text-[#111522]">
                       {hasDateRangeFilter
-                        ? "Aucune facture trouvée pour la période sélectionnée."
-                        : "Aucune facture récente."}
+                        ? (t.noInvoicesFound || "Aucune facture trouvée.")
+                        : (t.noRecentInvoices || "Aucune facture récente.")}
                     </p>
                     <p className="text-xs text-[#697080] max-w-sm mx-auto">
-                      {hasDateRangeFilter
-                        ? "Modifiez la plage de dates ci-dessus ou cliquez sur ✕ pour réinitialiser le filtre."
-                        : "Vos 5 dernières factures générées apparaîtront automatiquement ici."}
+                      {t.noRecentInvoicesDesc || "Vos 5 dernières factures générées apparaîtront automatiquement ici."}
                     </p>
                     <button
                       type="button"
@@ -1215,64 +1581,18 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-xs font-bold shadow-[0_8px_20px_rgba(255,220,69,0.28)] transition active:scale-95 cursor-pointer mt-1"
                     >
                       <IconPlus className="w-3.5 h-3.5 text-[#111522]" />
-                      <span>Créer une facture</span>
+                      <span>{t.createInvoice || "Créer une facture"}</span>
                     </button>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                      <thead>
-                        <tr className="text-[#697080] font-semibold border-b border-[#edece6] text-[11px] uppercase tracking-wider bg-[#f8f7f3]">
-                          <th className="py-3.5 pl-6 pr-3">Client</th>
-                          <th className="py-3.5 px-3">Numéro</th>
-                          <th className="py-3.5 px-3">Date</th>
-                          <th className="py-3.5 px-3">Statut</th>
-                          <th className="py-3.5 pl-3 pr-6 text-right">Montant</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#edece6]">
-                        {displayInvoices.map((inv) => (
-                          <tr
-                            key={inv.id}
-                            onClick={() => handleSelectInvoice(inv)}
-                            className="hover:bg-[#f8f7f3]/90 transition cursor-pointer"
-                          >
-                            <td className="py-4 pl-6 pr-3">
-                              <span className="font-bold text-[#111522] block">
-                                {inv.clientName}
-                              </span>
-                              {inv.clientEmail && (
-                                <span className="text-xs text-[#697080] block">
-                                  {inv.clientEmail}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-4 px-3 font-mono font-semibold text-[#5f6571] whitespace-nowrap">
-                              {inv.number}
-                            </td>
-                            <td className="py-4 px-3 font-mono text-[#697080] whitespace-nowrap">
-                              {formatDateFR(inv.issueDate)}
-                            </td>
-                            <td
-                              className="py-4 px-3"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <StatusSelector
-                                currentStatus={inv.status}
-                                onUpdateStatus={(s) =>
-                                  handleUpdateStatus(inv.id, s)
-                                }
-                                variant="badge"
-                              />
-                            </td>
-                            <td className="py-4 pl-3 pr-6 text-right font-mono font-extrabold text-[#111522] whitespace-nowrap">
-                              {formatFCFA(inv.netToPay || inv.totalTTC)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <RecentInvoicesList
+                    invoices={displayInvoices}
+                    activeCompany={activeCompany}
+                    onSelectInvoice={handleSelectInvoice}
+                    onEditInvoice={handleEditInvoice}
+                    onUpdateStatus={handleUpdateStatus}
+                    onDeleteInvoice={handleDeleteInvoice}
+                  />
                 )}
               </div>
 
@@ -1281,12 +1601,14 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                 <RevenueChart invoices={invoices} />
               </div>
             </div>
-          )}
+          ))}
 
           {/* ========================================================= */}
           {/* 2. LISTE DES FACTURES                                     */}
           {/* ========================================================= */}
-          {currentTab === "invoices" && (
+          {currentTab === "invoices" && (!workspaceReady ? (
+            <InvoicesListSkeleton />
+          ) : (
             <InvoicesListPage
               invoices={invoices}
               onSelectInvoice={handleSelectInvoice}
@@ -1297,20 +1619,29 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
               searchQuery={searchQuery}
               onClearSearch={() => setSearchQuery("")}
               onOpenAIAssistant={() => setIsAiAssistantOpen(true)}
+              isCompanyConfigured={isCompanyConfigured}
+              onGoToSettings={() => handleTabChange("settings")}
+              activeCompany={activeCompany}
             />
-          )}
+          ))}
 
           {/* ========================================================= */}
           {/* 3. CRÉER / MODIFIER UNE FACTURE                           */}
           {/* ========================================================= */}
-          {currentTab === "create-invoice" && (
+          {currentTab === "create-invoice" && (!workspaceReady ? (
+            <CreateInvoiceSkeleton />
+          ) : (
             <CreateInvoicePage
               clients={clients}
               companies={companies}
+              existingInvoices={invoices}
               activeCompany={activeCompany}
               editingInvoice={editingInvoice}
               preselectedClientId={preselectedClientId}
               onSaveInvoice={handleSaveInvoice}
+              isCompanyConfigured={isCompanyConfigured || isDbLoading}
+              onGoToSettings={() => handleTabChange("settings")}
+              onGoToClients={() => handleTabChange("clients")}
               onNavigateToInvoices={() => {
                 setEditingInvoice(null);
                 setPreselectedClientId(null);
@@ -1328,12 +1659,14 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                 handleTabChange("invoices");
               }}
             />
-          )}
+          ))}
 
           {/* ========================================================= */}
           {/* 4. VUE DÉTAIL D'UNE FACTURE                               */}
           {/* ========================================================= */}
-          {currentTab === "invoice-detail" && selectedInvoice && (
+          {currentTab === "invoice-detail" && (!workspaceReady ? (
+            <InvoiceDetailSkeleton />
+          ) : selectedInvoice ? (
             <InvoiceDetailPage
               invoice={selectedInvoice}
               allInvoices={invoices}
@@ -1344,12 +1677,14 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
               onDelete={handleDeleteInvoice}
               onUpdateStatus={handleUpdateStatus}
             />
-          )}
+          ) : null)}
 
           {/* ========================================================= */}
           {/* 5. ANNUAIRE CLIENTS COMPLET                               */}
           {/* ========================================================= */}
-          {currentTab === "clients" && (
+          {currentTab === "clients" && (!workspaceReady ? (
+            <ClientsListSkeleton />
+          ) : (
             <ClientsPage
               clients={clients}
               onAddClient={handleAddClient}
@@ -1358,34 +1693,35 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
               onCreateInvoiceForClient={handleCreateInvoiceForClient}
               globalSearchQuery={searchQuery}
             />
-          )}
+          ))}
 
           {/* ========================================================= */}
           {/* 6. PARAMÈTRES ENTREPRISE & RÉGIONAL                       */}
           {/* ========================================================= */}
-          {currentTab === "settings" && (
+          {currentTab === "settings" && (!workspaceReady ? (
+            <SettingsSkeleton />
+          ) : (
             <SettingsPage
               activeCompany={activeCompany}
               onSaveCompany={handleSaveCompany}
               showToast={showToast}
-              onCreateInvoiceWithTemplate={(templateId) => {
-                handleSaveCompany({
-                  ...activeCompany,
-                  invoiceTemplateId: templateId,
-                });
+              onCreateInvoiceWithTemplate={() => {
                 setEditingInvoice(null);
+                setPreselectedClientId(null);
                 handleTabChange("create-invoice");
               }}
             />
-          )}
+          ))}
           {/* Déclencheur Flottant de l'Assistant IA (accessible de partout) */}
           <AIAssistantTrigger onClick={() => setIsAiAssistantOpen(true)} />
 
-          {/* Modale interactive de l'Agent IA iziBot */}
+          {/* Modale interactive de l'Agent IA (Design épuré style Claude + dictée live + historique) */}
           <AIAssistantModal
             isOpen={isAiAssistantOpen}
             onClose={() => setIsAiAssistantOpen(false)}
             activeCompany={activeCompany}
+            userDisplayName={ownerDisplayName}
+            userKey={cleanEmailKey || authUser.id}
             clients={clients}
             invoices={invoices}
             onSaveGeneratedInvoice={(aiInvoice, newClient) => {
@@ -1396,10 +1732,15 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                   );
                   return exists ? prev : [newClient, ...prev];
                 });
-                showToast(`✨ Nouveau client "${newClient.name}" créé et ajouté à la liste des clients !`);
               }
-              handleSaveInvoice(aiInvoice, { navigateTo: "stay" });
-              showToast(`✅ Facture ${aiInvoice.number} enregistrée (Client : ${aiInvoice.clientName})`);
+              void handleSaveInvoice(aiInvoice, { navigateTo: "stay" });
+              setActionDialog({
+                isOpen: true,
+                title: t.dialogInvoiceSavedTitle || "Facture enregistrée",
+                badgeText: localizeDigits(aiInvoice.number, lang),
+                message: `${t.dialogInvoiceSavedDesc || "Votre facture a bien été enregistrée."} (${localizeDigits(aiInvoice.number, lang)} · ${aiInvoice.clientName})`,
+                icon: "check",
+              });
             }}
             onOpenInEditor={(aiInvoice, newClient) => {
               if (newClient) {
@@ -1423,16 +1764,22 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
             }}
           />
 
-          {/* Confirmation de déconnexion sécurisée */}
+          {/* Confirmation de déconnexion sécurisée (100% multilingue) */}
           <ConfirmDialog
             isOpen={showLogoutConfirm}
-            title="Se déconnecter"
-            message="Êtes-vous sûr de vouloir vous déconnecter de votre compte AMOMD FACTURE ?"
-            confirmLabel="Se déconnecter"
-            cancelLabel="Annuler"
+            title={t.confirmLogoutTitle || "Se déconnecter"}
+            message={t.confirmLogoutMsg || "Êtes-vous sûr de vouloir vous déconnecter de votre compte AMOMD FACTURE ?"}
+            confirmLabel={t.logout || "Se déconnecter"}
+            cancelLabel={t.cancel || "Annuler"}
             isDestructive={true}
             onConfirm={confirmLogout}
             onCancel={() => setShowLogoutConfirm(false)}
+          />
+          {/* Barre de navigation mobile-first (pouce unique < lg) */}
+          <MobileBottomNav
+            currentTab={currentTab}
+            onSelectTab={handleTabChange}
+            onCreateInvoice={handleOpenNewInvoice}
           />
         </main>
       </div>
@@ -1441,15 +1788,9 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
 }
 
 const App: React.ComponentType<{
-  params?: Record<string, string | string[]>;
-  searchParams?: Record<string, string | string[] | undefined>;
   initialTab?: string;
 }> = function App(props) {
-  const initialTab =
-    props.initialTab ||
-    (typeof props.searchParams?.tab === "string"
-      ? props.searchParams.tab
-      : "dashboard");
+  const initialTab = props.initialTab || "dashboard";
   return (
     <LanguageProvider>
       <MainApp initialTab={initialTab} />

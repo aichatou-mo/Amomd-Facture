@@ -11,7 +11,7 @@ import {
   IconClose,
   IconWhatsApp,
 } from "./Icons";
-import { useTranslation } from "@/lib/i18n";
+import { useTranslation, localizeDigits } from "@/lib/i18n";
 
 interface SidebarProps {
   currentTab: string;
@@ -45,7 +45,7 @@ export default function Sidebar({
   userEmail = "",
   onLogout,
 }: SidebarProps) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
 
   const mainNav: NavItem[] = [
     { id: "dashboard", label: t.dashboard || "Tableau de bord", icon: IconDashboard },
@@ -68,7 +68,7 @@ export default function Sidebar({
     .join("") || "IZ";
 
   const sidebarContent = (
-    <div className="flex flex-col h-full max-h-screen bg-[#111522] text-[#c4c7d1] select-none shadow-2xl lg:shadow-none border-r border-white/10">
+    <div className="flex flex-col h-[100dvh] max-h-[100dvh] bg-[#111522] text-[#c4c7d1] select-none shadow-2xl lg:shadow-none border-r border-white/10">
       {/* Brand Header */}
       <div className="p-4 sm:p-5 pb-3.5 flex items-center justify-between border-b border-white/10 shrink-0 gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -132,7 +132,7 @@ export default function Sidebar({
                         : "bg-white/10 text-[#d0d3dc]"
                         }`}
                     >
-                      {item.count}
+                      {localizeDigits(item.count, lang)}
                     </span>
                   )}
                 </button>
@@ -256,7 +256,7 @@ export default function Sidebar({
                 </svg>
               </div>
               <h2 className="font-serif text-xl sm:text-2xl font-medium text-[#111522] tracking-tight mt-3.5">
-                Bonjour, {userName && userName !== "Utilisateur" ? userName : "moussa Ousmane"}
+                {t.greetingHello || "Bonjour"}, {userName && userName !== "Utilisateur" ? userName : "AMOMD"}
               </h2>
               <p className="text-xs sm:text-sm text-[#697080] font-medium mt-1">
                 Que pouvons-nous faire pour vous ?

@@ -1,31 +1,49 @@
 "use client";
 
 import React from "react";
+import { useTranslation, Language } from "@/lib/i18n";
+
+const AI_LABEL: Record<Language, string> = {
+  fr: "Assistant IA",
+  en: "AI Assistant",
+  ha: "Mataimakin IA",
+  ar: "المساعد الذكي",
+  es: "Asistente IA",
+  pt: "Assistente IA",
+  de: "KI-Assistent",
+  zh: "AI 助手",
+};
 
 interface AIAssistantTriggerProps {
   onClick: () => void;
 }
 
 export default function AIAssistantTrigger({ onClick }: AIAssistantTriggerProps) {
+  const { lang } = useTranslation();
+  const label = AI_LABEL[lang] || "Assistant IA";
   return (
     <button
       type="button"
       onClick={onClick}
-      className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 flex items-center gap-2 sm:gap-2.5 px-3 py-2 sm:px-4 sm:py-3 bg-[#111522]/95 hover:bg-[#191f30] text-white rounded-2xl shadow-xl shadow-[#111522]/40 border border-[#ffdc45]/35 backdrop-blur-sm transition-all duration-200 hover:scale-105 active:scale-95 group cursor-pointer no-print"
-      title="Ouvrir l'Assistant IA AMOMD FACTURE"
+      className="fixed bottom-[76px] right-3 lg:bottom-6 lg:right-6 z-40 flex items-center gap-2 sm:gap-2.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-[#111522]/95 hover:bg-[#191f30] text-white rounded-2xl shadow-xl shadow-[#111522]/40 border border-[#ffdc45]/35 backdrop-blur-sm transition-all duration-200 hover:scale-105 active:scale-95 group cursor-pointer no-print"
+      title={label}
     >
-      <div className="relative flex items-center justify-center">
-        <span className="w-2.5 h-2.5 rounded-full bg-[#ffdc45] absolute -top-0.5 -right-0.5 animate-ping" />
-        <span className="w-2.5 h-2.5 rounded-full bg-[#ffdc45] absolute -top-0.5 -right-0.5" />
-        <span className="text-base sm:text-lg group-hover:rotate-12 transition-transform duration-200">✨</span>
+      <div className="relative w-8 h-8 rounded-xl bg-white p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/logo-amomd-icon.png"
+          alt="AMOMD Facture"
+          className="w-full h-full object-contain"
+        />
+        <span className="w-2 h-2 rounded-full bg-[#ffdc45] absolute -top-0.5 -right-0.5 animate-ping" />
+        <span className="w-2 h-2 rounded-full bg-[#ffdc45] absolute -top-0.5 -right-0.5" />
       </div>
       <div className="flex flex-col text-left">
         <span className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#ffdc45] leading-none flex items-center gap-1">
-          <span>Assistant IA</span>
-          <span>🎙️</span>
+          <span>{label}</span>
         </span>
         <span className="text-[11px] sm:text-xs font-black tracking-tight text-white leading-tight mt-0.5">
-          AMOMD IA Vocal
+          AMOMD IA
         </span>
       </div>
     </button>

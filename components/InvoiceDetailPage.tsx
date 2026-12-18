@@ -14,8 +14,9 @@ import {
 import InvoiceLivePreview from "./InvoiceLivePreview";
 import ConfirmDialog from "./ConfirmDialog";
 import ShareInvoiceModal from "./ShareInvoiceModal";
+import SuccessDialog from "./SuccessDialog";
 import { downloadInvoicePdf } from "@/lib/invoice-pdf";
-import { useTranslation } from "@/lib/i18n";
+import { useTranslation, localizeDigits } from "@/lib/i18n";
 
 interface InvoiceDetailPageProps {
   invoice: Invoice;
@@ -34,31 +35,31 @@ const STATUS_OPTIONS: Array<{
   badgeClass: string;
   dotClass: string;
 }> = [
-  {
-    value: "payee",
-    label: "Payée",
-    badgeClass: "bg-[#d9f0df] text-[#285b35] border-[#b9dfc8]",
-    dotClass: "bg-[#337749]",
-  },
-  {
-    value: "envoyee",
-    label: "Envoyée",
-    badgeClass: "bg-[#fff0a6] text-[#453700] border-[#ffe36a]",
-    dotClass: "bg-[#a18400]",
-  },
-  {
-    value: "en_retard",
-    label: "En retard",
-    badgeClass: "bg-rose-50 text-rose-800 border-rose-200/80",
-    dotClass: "bg-rose-500",
-  },
-  {
-    value: "brouillon",
-    label: "Brouillon",
-    badgeClass: "bg-[#edece6] text-[#5f6571] border-[#e4e2d9]",
-    dotClass: "bg-[#808392]",
-  },
-];
+    {
+      value: "payee",
+      label: "Payée",
+      badgeClass: "bg-[#d9f0df] text-[#285b35] border-[#b9dfc8]",
+      dotClass: "bg-[#337749]",
+    },
+    {
+      value: "envoyee",
+      label: "Envoyée",
+      badgeClass: "bg-[#fff0a6] text-[#453700] border-[#ffe36a]",
+      dotClass: "bg-[#a18400]",
+    },
+    {
+      value: "en_retard",
+      label: "En retard",
+      badgeClass: "bg-rose-50 text-rose-800 border-rose-200/80",
+      dotClass: "bg-rose-500",
+    },
+    {
+      value: "brouillon",
+      label: "Brouillon",
+      badgeClass: "bg-[#edece6] text-[#5f6571] border-[#e4e2d9]",
+      dotClass: "bg-[#808392]",
+    },
+  ];
 
 export default function InvoiceDetailPage({
   invoice,
@@ -74,6 +75,12 @@ export default function InvoiceDetailPage({
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [downloadSuccessToast, setDownloadSuccessToast] = useState<string | null>(null);
+  const [actionDialog, setActionDialog] = useState<{
+    icon: "download" | "print" | "check";
+    title: string;
+    message: string;
+    badge?: string;
+  } | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isStatusSubmenuOpen, setIsStatusSubmenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<{ top: number; right: number } | null>(null);
@@ -130,6 +137,13 @@ export default function InvoiceDetailPage({
     }
   };
 
+  const getStatusLabel = (st: InvoiceStatus): string => {
+    if (st === "payee") return t.statusPaid || "Payée";
+    if (st === "envoyee") return t.statusSent || "Envoyée";
+    if (st === "en_retard") return t.statusOverdue || "En retard";
+    return t.statusDraft || "Brouillon";
+  };
+
   const currentStatusConfig =
     STATUS_OPTIONS.find((s) => s.value === invoice.status) || STATUS_OPTIONS[1];
 
@@ -147,30 +161,30 @@ export default function InvoiceDetailPage({
           <button
             onClick={onBack}
             className="w-9 h-9 rounded-xl bg-[#f2f0e8] hover:bg-[#111522] hover:text-[#ffdc45] text-[#111522] flex items-center justify-center transition-all duration-150 active:scale-95 border border-[#e4e2d9] shrink-0 font-bold"
-            title="Retour à la liste des factures"
-            aria-label="Retour"
+            title={t.backToListTitle || "Retour à la liste des factures"}
+            aria-label={t.backToListTitle || "Retour"}
           >
             ←
           </button>
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
             <h1 className="text-sm sm:text-lg font-black font-mono text-[#111522] tracking-tight truncate">
-              {invoice.number}
+              {localizeDigits(invoice.number, lang)}
             </h1>
             {invoice.invoiceType === "avoir" && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold bg-[#fff0a6] text-[#453700] border border-[#ffe36a] shrink-0">
-                <span>🔄</span> Facture d&apos;Avoir
+                {t.creditNoteBadge || "Avoir"}
               </span>
             )}
             {invoice.invoiceType === "proforma" && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold bg-[#dce6ff] text-[#111522] border border-[#c6d1ff] shrink-0">
-                <span>📋</span> Facture Proforma
+                {t.proformaBadge || "Proforma"}
               </span>
             )}
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold border ${currentStatusConfig.badgeClass} shrink-0`}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${currentStatusConfig.dotClass}`} />
-              {currentStatusConfig.label}
+              {getStatusLabel(currentStatusConfig.value)}
             </span>
           </div>
         </div>
@@ -179,27 +193,36 @@ export default function InvoiceDetailPage({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              downloadInvoicePdf(invoice, activeCompany);
-              setDownloadSuccessToast(`📥 Facture ${invoice.number} téléchargée en PDF dans votre appareil !`);
-              setTimeout(() => setDownloadSuccessToast(null), 3500);
+            onClick={async () => {
+              const resolvedCompany = activeCompany || invoice.company;
+              const resolvedTpl =
+                invoice.templateId || resolvedCompany?.invoiceTemplateId || "tpl-1";
+              await downloadInvoicePdf(
+                { ...invoice, templateId: resolvedTpl },
+                resolvedCompany ? { ...resolvedCompany, invoiceTemplateId: resolvedTpl } : undefined
+              );
+              setActionDialog({
+                icon: "download",
+                title: t.dialogPdfDownloadedTitle || "Facture téléchargée",
+                badge: localizeDigits(invoice.number, lang),
+                message: `${t.dialogPdfDownloadedDesc || "Votre facture PDF a été générée et téléchargée."} (${localizeDigits(invoice.number, lang)})`,
+              });
             }}
             className="h-9 sm:h-10 px-3.5 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] active:scale-95 text-[#111522] text-xs font-bold flex items-center gap-2 shadow-sm transition-all duration-150 cursor-pointer"
-            title="Télécharger la facture en version PDF"
+            title={t.downloadPDF || "Télécharger PDF"}
           >
             <IconDownload className="w-4 h-4 text-[#111522]" />
-            <span className="hidden sm:inline">Télécharger PDF</span>
+            <span className="hidden sm:inline">{t.downloadPDF || "Télécharger PDF"}</span>
           </button>
 
           <button
             ref={buttonRef}
             type="button"
             onClick={handleToggleMenu}
-            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border transition-all duration-150 active:scale-95 cursor-pointer shadow-sm ${
-              isMenuOpen
-                ? "bg-[#111522] text-white border-[#111522] ring-2 ring-[#ffdc45]/40"
-                : "bg-white text-[#111522] border-[#e4e2d9] hover:bg-[#f8f7f3] hover:border-[#d6d3c9]"
-            }`}
+            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border transition-all duration-150 active:scale-95 cursor-pointer shadow-sm ${isMenuOpen
+              ? "bg-[#111522] text-white border-[#111522] ring-2 ring-[#ffdc45]/40"
+              : "bg-white text-[#111522] border-[#e4e2d9] hover:bg-[#f8f7f3] hover:border-[#d6d3c9]"
+              }`}
             aria-label="Menu d'actions"
             title="Menu d'actions"
           >
@@ -247,42 +270,43 @@ export default function InvoiceDetailPage({
           {/* En-tête menu */}
           <div className="px-3.5 py-2.5 bg-[#111522] text-white border-b border-white/10 flex items-center justify-between">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#b9bdc9]">
-              Actions sur la facture
+              {t.invoiceActionsTitle || "Actions sur la facture"}
             </span>
             <span className="text-[11px] font-mono font-bold text-[#ffdc45]">
-              {invoice.number}
+              {localizeDigits(invoice.number, lang)}
             </span>
           </div>
 
-          {/* 1. Statut de la facture (Classé avec flèche selon demande utilisateur) */}
+          {/* 1. Statut de la facture */}
           <div className="p-1.5 border-b border-[#edece6]">
             <button
               type="button"
               onClick={() => setIsStatusSubmenuOpen(!isStatusSubmenuOpen)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 active:scale-95 text-left cursor-pointer ${
-                isStatusSubmenuOpen ? "bg-[#f2f0e8] text-[#111522]" : "text-[#111522] hover:bg-[#f8f7f3]"
-              }`}
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 active:scale-95 text-left cursor-pointer ${isStatusSubmenuOpen ? "bg-[#f2f0e8] text-[#111522]" : "text-[#111522] hover:bg-[#f8f7f3]"
+                }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-[#fff0a6] text-[#111522] flex items-center justify-center text-sm shrink-0 border border-[#ffe36a]">
-                  🏷️
+                <div className="w-8 h-8 rounded-lg bg-[#fff0a6] text-[#111522] flex items-center justify-center shrink-0 border border-[#ffe36a]">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+                    <line x1="7" y1="7" x2="7.01" y2="7" />
+                  </svg>
                 </div>
                 <div className="min-w-0">
-                  <div className="font-bold text-[#111522] truncate">Statut de la facture</div>
+                  <div className="font-bold text-[#111522] truncate">{t.invoiceStatusLabel || "Statut de la facture"}</div>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${currentStatusConfig.dotClass}`} />
                     <span className="text-[11px] font-semibold text-[#5f6571] truncate">
-                      {currentStatusConfig.label}
+                      {getStatusLabel(currentStatusConfig.value)}
                     </span>
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-1 text-[#697080] shrink-0 ml-2">
-                <span className="text-[10px] font-medium text-[#697080] hidden sm:inline">Changer</span>
+                <span className="text-[10px] font-medium text-[#697080] hidden sm:inline">{t.changeBtn || "Changer"}</span>
                 <span
-                  className={`text-xs transition-transform duration-200 ${
-                    isStatusSubmenuOpen ? "rotate-90 text-[#111522] font-bold" : ""
-                  }`}
+                  className={`text-xs transition-transform duration-200 ${isStatusSubmenuOpen ? "rotate-90 text-[#111522] font-bold" : ""
+                    }`}
                 >
                   ▶
                 </span>
@@ -293,7 +317,7 @@ export default function InvoiceDetailPage({
             {isStatusSubmenuOpen && (
               <div className="mt-1.5 p-2 bg-[#f8f7f3] rounded-xl border border-[#e8e7e2] space-y-1 animate-fade-in">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#697080] px-1 pb-1">
-                  Changer pour :
+                  {t.changeToLabel || "Changer pour :"}
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {STATUS_OPTIONS.map((st) => {
@@ -307,14 +331,13 @@ export default function InvoiceDetailPage({
                           setIsStatusSubmenuOpen(false);
                           setIsMenuOpen(false);
                         }}
-                        className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-bold transition-all duration-150 active:scale-95 text-left cursor-pointer ${
-                          isActive
-                            ? "bg-[#111522] text-white shadow-sm ring-1 ring-[#ffdc45]/60"
-                            : "bg-white text-[#5f6571] hover:text-[#111522] hover:bg-[#f2f0e8] border border-[#e8e7e2]"
-                        }`}
+                        className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-bold transition-all duration-150 active:scale-95 text-left cursor-pointer ${isActive
+                          ? "bg-[#111522] text-white shadow-sm ring-1 ring-[#ffdc45]/60"
+                          : "bg-white text-[#5f6571] hover:text-[#111522] hover:bg-[#f2f0e8] border border-[#e8e7e2]"
+                          }`}
                       >
                         <span className={`w-2 h-2 rounded-full shrink-0 ${st.dotClass}`} />
-                        <span className="truncate">{st.label}</span>
+                        <span className="truncate">{getStatusLabel(st.value)}</span>
                         {isActive && (
                           <span className="ml-auto text-[10px] text-[#ffdc45] font-mono">✓</span>
                         )}
@@ -337,53 +360,65 @@ export default function InvoiceDetailPage({
               }}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#111522] hover:bg-[#f8f7f3] transition-all duration-150 active:scale-95 text-left cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-[#fff0a6] text-[#453700] flex items-center justify-center text-sm shrink-0 border border-[#ffe36a]">
-                ✏️
+              <div className="w-8 h-8 rounded-lg bg-[#fff0a6] text-[#453700] flex items-center justify-center shrink-0 border border-[#ffe36a]">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
               </div>
               <div>
-                <div className="font-bold text-[#111522]">{t.modify || "Modifier la facture"}</div>
-                <div className="text-[10px] text-[#697080] font-normal">Éditer les montants et lignes</div>
+                <div className="font-bold text-[#111522]">{t.modify || "Modifier"}</div>
+                <div className="text-[10px] text-[#697080] font-normal">{t.editAmountsDesc || "Éditer les montants et lignes"}</div>
               </div>
             </button>
 
             {/* 3. Télécharger la facture en version PDF */}
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 setIsMenuOpen(false);
                 setIsStatusSubmenuOpen(false);
-                downloadInvoicePdf(invoice, activeCompany);
-                setDownloadSuccessToast(`📥 Facture ${invoice.number} téléchargée en PDF dans votre appareil / galerie !`);
-                setTimeout(() => setDownloadSuccessToast(null), 3500);
+                const resolvedCompany = activeCompany || invoice.company;
+                const resolvedTpl =
+                  invoice.templateId || resolvedCompany?.invoiceTemplateId || "tpl-1";
+                await downloadInvoicePdf(
+                  { ...invoice, templateId: resolvedTpl },
+                  resolvedCompany ? { ...resolvedCompany, invoiceTemplateId: resolvedTpl } : undefined
+                );
+                setActionDialog({
+                  icon: "download",
+                  title: t.dialogPdfDownloadedTitle || "Facture téléchargée",
+                  badge: localizeDigits(invoice.number, lang),
+                  message: `${t.dialogPdfDownloadedDesc || "Votre facture PDF a été générée et téléchargée."} (${localizeDigits(invoice.number, lang)})`,
+                });
               }}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#111522] hover:bg-[#f8f7f3] transition-all duration-150 active:scale-95 text-left cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-[#d9f0df] text-[#285b35] flex items-center justify-center text-sm shrink-0 border border-[#b9dfc8]">
+              <div className="w-8 h-8 rounded-lg bg-[#d9f0df] text-[#285b35] flex items-center justify-center shrink-0 border border-[#b9dfc8]">
                 <IconDownload className="w-4 h-4" />
               </div>
               <div>
-                <div className="font-bold text-[#111522]">Télécharger la facture en version PDF</div>
-                <div className="text-[10px] text-[#697080] font-normal">Format officiel A4 certifié OHADA</div>
+                <div className="font-bold text-[#111522]">{t.downloadPdfFull || "Télécharger la facture en PDF"}</div>
+                <div className="text-[10px] text-[#697080] font-normal">{t.officialA4Desc || "Format officiel A4 certifié OHADA"}</div>
               </div>
             </button>
 
-            {/* 4. Enregistrer sur la plateforme AMOMD FACTURE */}
+            {/* 4. Partager PDF WhatsApp */}
             <button
               type="button"
               onClick={() => {
                 setIsMenuOpen(false);
                 setIsStatusSubmenuOpen(false);
-                setDownloadSuccessToast(`💾 Facture ${invoice.number} bien enregistrée et sécurisée sur la plateforme AMOMD FACTURE !`);
-                setTimeout(() => setDownloadSuccessToast(null), 3500);
+                setIsShareModalOpen(true);
               }}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#111522] hover:bg-[#f8f7f3] transition-all duration-150 active:scale-95 text-left cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-[#dce6ff] text-[#111522] flex items-center justify-center text-sm shrink-0 border border-[#c6d1ff]">
-                💾
+              <div className="w-8 h-8 rounded-lg bg-[#d9f0df] text-[#285b35] flex items-center justify-center shrink-0 border border-[#b9dfc8]">
+                <IconWhatsApp className="w-4 h-4" />
               </div>
               <div>
-                <div className="font-bold text-[#111522]">Enregistrer sur la plateforme</div>
-                <div className="text-[10px] text-[#697080] font-normal">Données synchronisées dans votre espace</div>
+                <div className="font-bold text-[#111522]">{t.sharePdfWhatsApp || "Partager PDF WhatsApp"}</div>
+                <div className="text-[10px] text-[#697080] font-normal">{t.syncedSpaceDesc || "Données synchronisées dans votre espace"}</div>
               </div>
             </button>
 
@@ -393,16 +428,28 @@ export default function InvoiceDetailPage({
               onClick={() => {
                 setIsMenuOpen(false);
                 setIsStatusSubmenuOpen(false);
-                window.print();
+                setTimeout(() => {
+                  window.print();
+                  setActionDialog({
+                    icon: "print",
+                    title: t.printLaunchedTitle || "Impression lancée",
+                    badge: localizeDigits(invoice.number, lang),
+                    message: `${t.printLaunchedDesc || "La fenêtre d'impression A4 a été ouverte."} (${localizeDigits(invoice.number, lang)})`,
+                  });
+                }, 120);
               }}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#111522] hover:bg-[#f8f7f3] transition-all duration-150 active:scale-95 text-left cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-[#f2f0e8] text-[#111522] flex items-center justify-center text-sm shrink-0 border border-[#e4e2d9]">
-                🖨️
+              <div className="w-8 h-8 rounded-lg bg-[#f2f0e8] text-[#111522] flex items-center justify-center shrink-0 border border-[#e4e2d9]">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="6 9 6 2 18 2 18 9" />
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                  <rect x="6" y="14" width="12" height="8" />
+                </svg>
               </div>
               <div>
-                <div className="font-bold text-[#111522]">Imprimer la facture</div>
-                <div className="text-[10px] text-[#697080] font-normal">Impression directe format A4</div>
+                <div className="font-bold text-[#111522]">{t.printInvoice || "Imprimer la facture"}</div>
+                <div className="text-[10px] text-[#697080] font-normal">{t.printDirectDesc || "Impression directe format A4"}</div>
               </div>
             </button>
           </div>
@@ -410,7 +457,7 @@ export default function InvoiceDetailPage({
           {/* Séparateur */}
           <div className="h-px bg-[#edece6] mx-2" />
 
-          {/* 5. Supprimer la facture */}
+          {/* 6. Supprimer la facture */}
           <div className="p-1.5">
             <button
               type="button"
@@ -426,7 +473,7 @@ export default function InvoiceDetailPage({
               </div>
               <div>
                 <div className="font-bold text-rose-600">{t.deleteInvoice || "Supprimer la facture"}</div>
-                <div className="text-[10px] text-rose-400 font-normal">Action irréversible après confirmation</div>
+                <div className="text-[10px] text-rose-400 font-normal">{t.irreversibleActionDesc || "Action irréversible après confirmation"}</div>
               </div>
             </button>
           </div>
@@ -439,15 +486,21 @@ export default function InvoiceDetailPage({
         <div className="w-full overflow-x-auto no-scrollbar print:overflow-visible">
           <InvoiceLivePreview
             invoice={invoice}
-            company={invoice.company || activeCompany}
-            templateId={invoice.templateId || invoice.company?.invoiceTemplateId || activeCompany?.invoiceTemplateId}
+            company={activeCompany || invoice.company}
+            templateId={
+              invoice.templateId ||
+              activeCompany?.invoiceTemplateId ||
+              invoice.company?.invoiceTemplateId ||
+              "tpl-1"
+            }
+            accentColor={activeCompany?.invoiceAccentColor || invoice.company?.invoiceAccentColor}
           />
         </div>
 
         {/* Deux flèches de navigation facture précédente / suivante */}
         <div className="flex items-center justify-between pt-2 pb-2 px-1 no-print">
           <div className="text-xs font-mono font-bold text-[#697080]">
-            {lang === "en" ? `Invoice ${currentIndex + 1} of ${allInvoices.length}` : `Facture ${currentIndex + 1} sur ${allInvoices.length}`}
+            {t.invoiceCounterLabel || "Facture"} {localizeDigits(currentIndex + 1, lang)} {t.ofTotalLabel || "sur"} {localizeDigits(allInvoices.length, lang)}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -475,10 +528,10 @@ export default function InvoiceDetailPage({
       {/* Confirmation de Suppression épurée et simple */}
       <ConfirmDialog
         isOpen={isDeleteModalOpen}
-        title="Supprimer la facture ?"
-        message="Voulez-vous vraiment supprimer cette facture ?"
-        confirmLabel="Oui, supprimer"
-        cancelLabel="Conserver"
+        title={t.confirmDeleteInvoiceTitle || "Supprimer la facture ?"}
+        message={t.confirmDeleteInvoiceMsg || "Voulez-vous vraiment supprimer cette facture ?"}
+        confirmLabel={t.deleteInvoice || "Supprimer"}
+        cancelLabel={t.cancel || "Annuler"}
         isDestructive={true}
         onConfirm={() => {
           setIsDeleteModalOpen(false);
@@ -493,6 +546,16 @@ export default function InvoiceDetailPage({
         invoice={invoice}
         company={invoice.company || activeCompany}
         onClose={() => setIsShareModalOpen(false)}
+      />
+
+      {/* Boîte de dialogue de confirmation Téléchargement / Impression */}
+      <SuccessDialog
+        isOpen={Boolean(actionDialog)}
+        icon={actionDialog?.icon || "check"}
+        title={actionDialog?.title || ""}
+        message={actionDialog?.message || ""}
+        badgeText={actionDialog?.badge}
+        onClose={() => setActionDialog(null)}
       />
     </div>
   );

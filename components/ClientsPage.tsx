@@ -13,7 +13,8 @@ import {
   IconWhatsApp,
 } from "./Icons";
 import ConfirmDialog from "./ConfirmDialog";
-import { useTranslation } from "@/lib/i18n";
+import SuccessDialog from "./SuccessDialog";
+import { useTranslation, formatMoneyLang, localizeDigits } from "@/lib/i18n";
 
 export interface ExtendedClient extends Client {
   nif?: string;
@@ -37,7 +38,7 @@ export default function ClientsPage({
   onCreateInvoiceForClient,
   globalSearchQuery = "",
 }: ClientsPageProps) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(10);
@@ -46,6 +47,7 @@ export default function ClientsPage({
   const [editingClient, setEditingClient] = useState<ExtendedClient | null>(null);
   const [viewingClient, setViewingClient] = useState<ExtendedClient | null>(null);
   const [clientToDelete, setClientToDelete] = useState<ExtendedClient | null>(null);
+  const [successDialog, setSuccessDialog] = useState<{ title: string; message: string } | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<{
     client: ExtendedClient;
     top: number;
@@ -144,6 +146,10 @@ export default function ClientsPage({
         nif: nif.trim() || undefined,
       };
       onUpdateClient(updated);
+      setSuccessDialog({
+        title: t.dialogClientUpdatedTitle || "Client mis à jour",
+        message: `${updated.name} — ${t.dialogClientUpdatedDesc || "Les informations du client ont bien été enregistrées."}`,
+      });
     } else {
       const newClient: ExtendedClient = {
         id: `cl-${Date.now()}`,
@@ -160,6 +166,10 @@ export default function ClientsPage({
         nif: nif.trim() || undefined,
       };
       onAddClient(newClient);
+      setSuccessDialog({
+        title: t.dialogClientAddedTitle || "Client enregistré",
+        message: `${newClient.name} — ${t.dialogClientAddedDesc || "Le client a bien été ajouté à votre répertoire."}`,
+      });
     }
 
     setIsModalOpen(false);
@@ -227,7 +237,7 @@ export default function ClientsPage({
         </div>
         <button
           onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-xs sm:text-sm font-bold shadow-md shadow-[#ffdc45]/20 transition-all duration-150 active:scale-95 self-start sm:self-auto cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] w-full sm:w-auto rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-sm font-bold shadow-md shadow-[#ffdc45]/20 transition-all duration-150 active:scale-95 cursor-pointer"
         >
           <IconPlus className="w-4 h-4 text-[#111522]" />
           <span>{t.newClient || "Ajouter un client"}</span>
@@ -247,7 +257,7 @@ export default function ClientsPage({
           />
         </div>
         <span className="text-xs font-mono font-bold text-[#1f2937]">
-          {filteredClients.length} client(s)
+          {localizeDigits(filteredClients.length, lang)} {t.clients || "client(s)"}
         </span>
       </div>
 
@@ -258,9 +268,9 @@ export default function ClientsPage({
             <div className="w-12 h-12 rounded-2xl bg-[#fff0a6] border border-[#ffe36a] text-[#111522] flex items-center justify-center mx-auto text-xl">
               👥
             </div>
-            <h4 className="font-serif font-medium text-[#111522] text-base">Aucun client enregistré</h4>
+            <h4 className="font-serif font-medium text-[#111522] text-base">{t.noClientsYet || "Aucun client enregistré"}</h4>
             <p className="text-xs text-[#697080] max-w-xs mx-auto leading-relaxed">
-              Ajoutez votre premier client pour retrouver toutes ses coordonnées lors de la création de vos factures.
+              {t.noClientsYetDesc || "Ajoutez votre premier client pour retrouver toutes ses coordonnées lors de la création de vos factures."}
             </p>
             <button
               type="button"
@@ -280,9 +290,9 @@ export default function ClientsPage({
                   <tr className="text-[#111522] font-black border-b border-[#e8e7e2] bg-[#f0eee6] text-[11px] uppercase tracking-wider">
                     <th className="py-4 pl-6 pr-3">{t.clientNameCol || "Client & Contact"}</th>
                     <th className="py-4 px-3">{t.clientNifLabel || "NIF"}</th>
-                    <th className="py-4 px-3">Téléphone & Email</th>
-                    <th className="py-4 px-3">Ville & Adresse</th>
-                    <th className="py-4 pl-2 pr-6 text-right w-20">Actions</th>
+                    <th className="py-4 px-3">{t.phoneAndEmailCol || "Téléphone & Email"}</th>
+                    <th className="py-4 px-3">{t.cityAndAddressCol || "Ville & Adresse"}</th>
+                    <th className="py-4 pl-2 pr-6 text-right w-20">{t.actionsCol || "Actions"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#edece6]">
@@ -413,7 +423,7 @@ export default function ClientsPage({
                       onClick={() => openEditModal(client)}
                       className="py-2 px-3.5 rounded-xl border border-[#dcdbd4] bg-white font-bold text-[#111522] text-xs active:scale-95 transition cursor-pointer"
                     >
-                      Modifier
+                      {t.modify || "Modifier"}
                     </button>
                     <button
                       type="button"
@@ -430,7 +440,7 @@ export default function ClientsPage({
             {/* Pagination */}
             <div className="px-5 py-3.5 border-t border-[#e8e7e2] bg-[#f8f7f3]/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#374151] font-medium">
               <div className="flex items-center gap-2">
-                <span className="font-bold text-[#111522]">Clients par page :</span>
+                <span className="font-bold text-[#111522]">{t.clientsPerPageLabel || "Clients par page :"}</span>
                 <select
                   value={pageSize}
                   onChange={(e) => {
@@ -439,15 +449,15 @@ export default function ClientsPage({
                   }}
                   className="bg-white border border-[#dcdbd4] rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-[#111522] focus:outline-none focus:border-[#111522] cursor-pointer"
                 >
-                  <option value={10}>10</option>
-                  <option value={20}>20</option>
-                  <option value={50}>50</option>
+                  <option value={10}>{localizeDigits(10, lang)}</option>
+                  <option value={20}>{localizeDigits(20, lang)}</option>
+                  <option value={50}>{localizeDigits(50, lang)}</option>
                 </select>
               </div>
 
               <div className="flex items-center gap-4">
                 <span className="font-mono font-bold text-[#111522]">
-                  {(safePage - 1) * pageSize + 1} – {Math.min(safePage * pageSize, filteredClients.length)} sur {filteredClients.length}
+                  {localizeDigits((safePage - 1) * pageSize + 1, lang)} – {localizeDigits(Math.min(safePage * pageSize, filteredClients.length), lang)} {t.ofTotalLabel || "sur"} {localizeDigits(filteredClients.length, lang)}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -510,59 +520,59 @@ export default function ClientsPage({
               <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-[#111522] text-white border border-white/10">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#b9bdc9] block">
-                    Total Facturé
+                    {t.kpiTotalBilled || "Total Facturé"}
                   </span>
                   <span className="font-mono font-extrabold text-base text-[#ffdc45] mt-0.5 block">
-                    {formatFCFA(viewingClient.totalBilled || 0)}
+                    {formatMoneyLang(viewingClient.totalBilled || 0, lang)}
                   </span>
                 </div>
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#b9bdc9] block">
-                    Factures émises
+                    {t.invoicesIssuedLabel || "Factures émises"}
                   </span>
                   <span className="font-mono font-extrabold text-base text-white mt-0.5 block">
-                    {viewingClient.invoicesCount || 0}
+                    {localizeDigits(viewingClient.invoicesCount || 0, lang)}
                   </span>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="p-3 rounded-xl bg-[#f8f7f3] border border-[#e8e7e2]">
-                  <span className="text-[10px] font-bold uppercase text-[#697080] block">Interlocuteur</span>
+                  <span className="text-[10px] font-bold uppercase text-[#697080] block">{t.contactCol || "Interlocuteur"}</span>
                   <span className="font-semibold text-[#111522] mt-0.5 block">
-                    {viewingClient.contactPerson || "Non renseigné"}
+                    {viewingClient.contactPerson || t.notProvided || "Non renseigné"}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-[#f8f7f3] border border-[#e8e7e2]">
-                  <span className="text-[10px] font-bold uppercase text-[#697080] block">NIF / Identifiant fiscal</span>
+                  <span className="text-[10px] font-bold uppercase text-[#697080] block">{t.clientNifLabel || "NIF"}</span>
                   <span className="font-mono font-semibold text-[#111522] mt-0.5 block">
-                    {viewingClient.nif || "Non renseigné"}
+                    {viewingClient.nif || t.notProvided || "Non renseigné"}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-[#f8f7f3] border border-[#e8e7e2]">
-                  <span className="text-[10px] font-bold uppercase text-[#697080] block">Téléphone</span>
+                  <span className="text-[10px] font-bold uppercase text-[#697080] block">{t.phoneCol || "Téléphone"}</span>
                   <span className="font-mono font-semibold text-[#111522] mt-0.5 block">
-                    {viewingClient.phone || "Non renseigné"}
+                    {viewingClient.phone || t.notProvided || "Non renseigné"}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-[#f8f7f3] border border-[#e8e7e2]">
-                  <span className="text-[10px] font-bold uppercase text-[#697080] block">WhatsApp</span>
+                  <span className="text-[10px] font-bold uppercase text-[#697080] block">{t.whatsappLabel || "WhatsApp"}</span>
                   <span className="font-mono font-semibold text-[#111522] mt-0.5 block">
-                    {viewingClient.whatsapp || viewingClient.phone || "Non renseigné"}
+                    {viewingClient.whatsapp || viewingClient.phone || t.notProvided || "Non renseigné"}
                   </span>
                 </div>
                 <div className="sm:col-span-2 p-3 rounded-xl bg-[#f8f7f3] border border-[#e8e7e2]">
-                  <span className="text-[10px] font-bold uppercase text-[#697080] block">Email</span>
+                  <span className="text-[10px] font-bold uppercase text-[#697080] block">{t.emailCol || "Email"}</span>
                   <span className="font-semibold text-[#111522] mt-0.5 block break-all">
-                    {viewingClient.email || "Non renseigné"}
+                    {viewingClient.email || t.notProvided || "Non renseigné"}
                   </span>
                 </div>
                 <div className="sm:col-span-2 p-3 rounded-xl bg-[#f8f7f3] border border-[#e8e7e2]">
-                  <span className="text-[10px] font-bold uppercase text-[#697080] block">Adresse & Ville</span>
+                  <span className="text-[10px] font-bold uppercase text-[#697080] block">{t.cityAndAddressCol || "Adresse & Ville"}</span>
                   <span className="font-semibold text-[#111522] mt-0.5 block">
                     {[viewingClient.address, viewingClient.city, viewingClient.country]
                       .filter(Boolean)
-                      .join(", ") || "Non renseignée"}
+                      .join(", ") || t.notProvided || "Non renseignée"}
                   </span>
                 </div>
               </div>
@@ -578,7 +588,7 @@ export default function ClientsPage({
                     }}
                     className="px-3.5 py-2 rounded-xl border border-[#e4e2d9] hover:bg-[#f2f0e8] font-bold text-[#111522] transition cursor-pointer"
                   >
-                    Modifier
+                    {t.modify || "Modifier"}
                   </button>
                   {(viewingClient.whatsapp || viewingClient.phone) && (
                     <button
@@ -602,7 +612,7 @@ export default function ClientsPage({
                   className="px-4 py-2.5 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] font-bold shadow-sm inline-flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
                 >
                   <IconPlus className="w-3.5 h-3.5 text-[#111522]" />
-                  <span>Créer une facture</span>
+                  <span>{t.createInvoice || "Créer une facture"}</span>
                 </button>
               </div>
             </div>
@@ -624,10 +634,10 @@ export default function ClientsPage({
             <div className="shrink-0 bg-[#111522] text-white z-10 flex items-center justify-between px-6 pt-5 pb-4 border-b border-white/10">
               <div>
                 <h3 className="font-serif text-lg sm:text-xl font-medium text-white">
-                  {editingClient ? "Modifier la fiche client" : "Nouveau client"}
+                  {editingClient ? (t.editClientTitle || "Modifier la fiche client") : (t.addClientTitle || "Nouveau client")}
                 </h3>
                 <p className="text-xs text-[#b9bdc9] mt-0.5">
-                  Renseignez les coordonnées réelles du client
+                  {t.clientsSubtitle || "Renseignez les coordonnées réelles du client"}
                 </p>
               </div>
               <button
@@ -642,12 +652,12 @@ export default function ClientsPage({
             <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto bg-white p-6 space-y-4 text-xs">
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                  Nom du client / Entreprise *
+                  {t.clientNameCol || "Nom du client / Entreprise"} *
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Société Alpha SARL ou M. Diallo"
+                  placeholder={t.clientNameCol || "Nom du client / Entreprise"}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl font-bold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
@@ -657,11 +667,11 @@ export default function ClientsPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                    Interlocuteur / Contact
+                    {t.contactCol || "Interlocuteur / Contact"}
                   </label>
                   <input
                     type="text"
-                    placeholder="Nom du responsable"
+                    placeholder={t.contactCol || "Nom du responsable"}
                     value={contactPerson}
                     onChange={(e) => setContactPerson(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
@@ -669,11 +679,11 @@ export default function ClientsPage({
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                    NIF (Optionnel)
+                    {t.clientNifLabel || "NIF"}
                   </label>
                   <input
                     type="text"
-                    placeholder="Identifiant fiscal"
+                    placeholder={t.clientNifLabel || "NIF"}
                     value={nif}
                     onChange={(e) => setNif(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl font-mono text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
@@ -684,11 +694,11 @@ export default function ClientsPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                    Téléphone
+                    {t.phoneCol || "Téléphone"}
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex: +227 90 00 00 00"
+                    placeholder="+227 90 00 00 00"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl font-mono text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
@@ -696,11 +706,11 @@ export default function ClientsPage({
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                    WhatsApp (Optionnel)
+                    {t.whatsappLabel || "WhatsApp"}
                   </label>
                   <input
                     type="text"
-                    placeholder="Numéro WhatsApp"
+                    placeholder="+227 90 00 00 00"
                     value={whatsapp}
                     onChange={(e) => setWhatsapp(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl font-mono text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
@@ -710,7 +720,7 @@ export default function ClientsPage({
 
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                  Email
+                  {t.emailCol || "Email"}
                 </label>
                 <input
                   type="email"
@@ -724,11 +734,11 @@ export default function ClientsPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                    Ville
+                    {t.cityCol || "Ville"}
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex: Niamey, Dakar, Abidjan..."
+                    placeholder="Niamey, Dakar..."
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
@@ -736,11 +746,11 @@ export default function ClientsPage({
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                    Pays
+                    {t.countryLabel || "Pays"}
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex: Niger"
+                    placeholder="Niger"
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
@@ -750,11 +760,11 @@ export default function ClientsPage({
 
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                  Adresse complète
+                  {t.addressCol || "Adresse complète"}
                 </label>
                 <input
                   type="text"
-                  placeholder="Quartier, rue, immeuble..."
+                  placeholder={t.addressCol || "Adresse complète"}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
@@ -765,15 +775,15 @@ export default function ClientsPage({
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-[#e4e2d9] text-[#5f6571] hover:bg-[#f2f0e8] hover:text-[#111522] font-bold transition"
+                  className="flex-1 py-2.5 rounded-xl border border-[#e4e2d9] text-[#5f6571] hover:bg-[#f2f0e8] hover:text-[#111522] font-bold transition cursor-pointer"
                 >
-                  Annuler
+                  {t.cancel || "Annuler"}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2.5 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] font-bold shadow-md transition active:scale-95 cursor-pointer"
                 >
-                  {editingClient ? "Enregistrer" : "Créer le client"}
+                  {editingClient ? (t.saveChanges || "Enregistrer") : (t.saveClientBtn || "Créer le client")}
                 </button>
               </div>
             </form>
@@ -785,10 +795,10 @@ export default function ClientsPage({
       {/* Confirmation suppression */}
       <ConfirmDialog
         isOpen={!!clientToDelete}
-        title="Supprimer ce client ?"
-        message="Voulez-vous vraiment supprimer cette fiche client ?"
-        confirmLabel="Supprimer"
-        cancelLabel="Annuler"
+        title={t.confirmDeleteClientTitle || "Supprimer ce client ?"}
+        message={t.confirmDeleteClientMsg || "Voulez-vous vraiment supprimer cette fiche client ?"}
+        confirmLabel={t.deleteClient || "Supprimer"}
+        cancelLabel={t.cancel || "Annuler"}
         isDestructive={true}
         onConfirm={() => {
           if (clientToDelete) onDeleteClient(clientToDelete.id);
@@ -807,7 +817,7 @@ export default function ClientsPage({
             right: `${menuAnchor.right}px`,
             zIndex: 99999,
           }}
-          className="min-w-[200px] bg-white rounded-2xl border border-[#e8e7e2] shadow-2xl overflow-hidden animate-scale-up py-1.5"
+          className="min-w-[210px] bg-white rounded-2xl border border-[#e8e7e2] shadow-[0_18px_46px_-6px_rgba(17,21,34,0.22)] overflow-hidden animate-dialog-card py-1.5"
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -817,10 +827,10 @@ export default function ClientsPage({
               setMenuAnchor(null);
               setViewingClient(cl);
             }}
-            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#111522] hover:bg-[#f8f7f3] transition text-left cursor-pointer"
+            className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] font-semibold text-[#111522] hover:bg-[#f8f7f3] transition text-left cursor-pointer"
           >
-            <IconEye className="w-4 h-4 text-[#697080]" />
-            <span>Voir la fiche complète</span>
+            <IconEye className="w-4 h-4 text-[#697080] shrink-0" />
+            <span>{t.viewFullProfile || "Voir la fiche complète"}</span>
           </button>
 
           <button
@@ -830,10 +840,21 @@ export default function ClientsPage({
               setMenuAnchor(null);
               openEditModal(cl);
             }}
-            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#111522] hover:bg-[#f8f7f3] transition text-left cursor-pointer"
+            className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] font-semibold text-[#111522] hover:bg-[#f8f7f3] transition text-left cursor-pointer"
           >
-            <span className="w-4 text-center">✏️</span>
-            <span>Modifier</span>
+            <svg
+              className="w-4 h-4 text-[#697080] shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+            </svg>
+            <span>{t.modify || "Modifier"}</span>
           </button>
 
           <div className="h-px bg-[#edece6] my-1 mx-3" />
@@ -845,14 +866,20 @@ export default function ClientsPage({
               setMenuAnchor(null);
               setClientToDelete(cl);
             }}
-            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition text-left cursor-pointer"
+            className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] font-semibold text-rose-600 hover:bg-rose-50 transition text-left cursor-pointer"
           >
-            <IconTrash className="w-4 h-4" />
-            <span>Supprimer</span>
+            <IconTrash className="w-4 h-4 shrink-0" />
+            <span>{t.deleteClient || "Supprimer"}</span>
           </button>
         </div>,
         document.body
       )}
+      <SuccessDialog
+        isOpen={Boolean(successDialog)}
+        title={successDialog?.title || ""}
+        message={successDialog?.message || ""}
+        onClose={() => setSuccessDialog(null)}
+      />
     </div>
   );
 }

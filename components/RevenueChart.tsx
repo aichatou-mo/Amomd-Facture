@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from "react";
 import { Invoice } from "@/lib/mock-data";
 import { formatFCFA, formatShortFCFA } from "@/lib/money";
-import { useTranslation } from "@/lib/i18n";
+import { useTranslation, formatMoneyLang, localizeDigits } from "@/lib/i18n";
 
 interface TrendPoint {
   label: string;
@@ -51,13 +51,19 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
   const [activeRange, setActiveRange] = useState<"mois" | "trim" | "annee">("mois");
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  const monthsLabels = lang === "en"
-    ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    : ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sept", "Oct", "Nov", "Déc"];
+  const monthsLabels =
+    lang === "ar"
+      ? ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+      : lang === "en"
+        ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        : ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sept", "Oct", "Nov", "Déc"];
 
-  const quartersLabels = lang === "en"
-    ? ["Q1 (Jan-Mar)", "Q2 (Apr-Jun)", "Q3 (Jul-Sep)", "Q4 (Oct-Dec)"]
-    : ["T1 (Jan-Mar)", "T2 (Avr-Juin)", "T3 (Juil-Sept)", "T4 (Oct-Déc)"];
+  const quartersLabels =
+    lang === "ar"
+      ? ["ر١", "ر٢", "ر٣", "ر٤"]
+      : lang === "en"
+        ? ["Q1 (Jan-Mar)", "Q2 (Apr-Jun)", "Q3 (Jul-Sep)", "Q4 (Oct-Dec)"]
+        : ["T1 (Jan-Mar)", "T2 (Avr-Juin)", "T3 (Juil-Sept)", "T4 (Oct-Déc)"];
 
   const rawData: TrendPoint[] = useMemo(() => {
     if (!invoices) {
@@ -86,7 +92,7 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
           const amt = inv.netToPay || inv.totalTTC || 0;
           buckets[m].billed += amt;
           if (inv.status === "payee") {
-            buckets[m].collected += inv.paidAmount || amt;
+            buckets[m].collected += amt;
           }
         }
       }
@@ -118,7 +124,7 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
           const amt = inv.netToPay || inv.totalTTC || 0;
           buckets[q].billed += amt;
           if (inv.status === "payee") {
-            buckets[q].collected += inv.paidAmount || amt;
+            buckets[q].collected += amt;
           }
         }
       }
@@ -151,7 +157,7 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
         const amt = inv.netToPay || inv.totalTTC || 0;
         buckets[idx].billed += amt;
         if (inv.status === "payee") {
-          buckets[idx].collected += inv.paidAmount || amt;
+          buckets[idx].collected += amt;
         }
       }
     }
@@ -256,10 +262,10 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-2 border-b border-[#edece6]">
         <div className="flex items-baseline gap-2">
           <span className="text-xl sm:text-2xl font-black text-[#111522] font-mono tracking-tight whitespace-nowrap">
-            {formatFCFA(activeHover.collected)}
+            {formatMoneyLang(activeHover.collected, lang)}
           </span>
           <span className="inline-flex items-center text-[11px] font-bold text-[#285b35] bg-[#d9f0df] px-2 py-0.5 rounded-full">
-            ↗ +18.4%
+            ↗ {localizeDigits("+18.4%", lang)}
           </span>
         </div>
 
@@ -313,7 +319,7 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
                   fontSize="9.5"
                   fontFamily="JetBrains Mono"
                 >
-                  {formatShortFCFA(val)}
+                  {localizeDigits(formatShortFCFA(val), lang)}
                 </text>
               </g>
             );
@@ -405,7 +411,7 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
                 fontWeight="700"
                 fontFamily="JetBrains Mono"
               >
-                {formatFCFA(activeHover.collected)}
+                {formatMoneyLang(activeHover.collected, lang)}
               </text>
             </g>
           )}
@@ -423,7 +429,7 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
                 fontWeight={isSelected ? "800" : "500"}
                 fontSize={activeRange === "trim" ? "9" : "10"}
               >
-                {p.label}
+                {localizeDigits(p.label, lang)}
               </text>
             );
           })}

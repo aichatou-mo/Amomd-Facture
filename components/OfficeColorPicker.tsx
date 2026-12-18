@@ -133,9 +133,8 @@ export default function OfficeColorPicker({
           </span>
         </div>
         <IconChevronDown
-          className={`w-3.5 h-3.5 text-[#5f6571] transition-transform ml-1 ${
-            isOpen ? "rotate-180" : ""
-          }`}
+          className={`w-3.5 h-3.5 text-[#5f6571] transition-transform ml-1 ${isOpen ? "rotate-180" : ""
+            }`}
         />
       </button>
 
@@ -174,11 +173,10 @@ export default function OfficeColorPicker({
                   key={`base-${idx}`}
                   type="button"
                   onClick={() => handleSelectColor(col.base)}
-                  className={`w-5 h-5 rounded-xs transition-transform hover:scale-110 border ${
-                    value.toLowerCase() === col.base.toLowerCase()
-                      ? "ring-2 ring-[#ffdc45] border-[#111522]"
-                      : "border-[#e4e2d9]"
-                  }`}
+                  className={`w-5 h-5 rounded-xs transition-transform hover:scale-110 border ${value.toLowerCase() === col.base.toLowerCase()
+                    ? "ring-2 ring-[#ffdc45] border-[#111522]"
+                    : "border-[#e4e2d9]"
+                    }`}
                   style={{ backgroundColor: col.base }}
                   title={col.base}
                 />
@@ -197,11 +195,10 @@ export default function OfficeColorPicker({
                         key={`shade-${colIdx}-${shadeIdx}`}
                         type="button"
                         onClick={() => handleSelectColor(shade)}
-                        className={`w-5 h-4 rounded-xs transition-transform hover:scale-110 border ${
-                          isSelected
-                            ? "ring-2 ring-[#ffdc45] border-[#111522]"
-                            : "border-[#edece6]"
-                        }`}
+                        className={`w-5 h-4 rounded-xs transition-transform hover:scale-110 border ${isSelected
+                          ? "ring-2 ring-[#ffdc45] border-[#111522]"
+                          : "border-[#edece6]"
+                          }`}
                         style={{ backgroundColor: shade }}
                         title={shade}
                       />
@@ -223,11 +220,10 @@ export default function OfficeColorPicker({
                   key={std.hex}
                   type="button"
                   onClick={() => handleSelectColor(std.hex)}
-                  className={`w-5 h-5 rounded-xs transition-transform hover:scale-110 border ${
-                    value.toLowerCase() === std.hex.toLowerCase()
-                      ? "ring-2 ring-[#ffdc45] border-[#111522]"
-                      : "border-[#e4e2d9]"
-                  }`}
+                  className={`w-5 h-5 rounded-xs transition-transform hover:scale-110 border ${value.toLowerCase() === std.hex.toLowerCase()
+                    ? "ring-2 ring-[#ffdc45] border-[#111522]"
+                    : "border-[#e4e2d9]"
+                    }`}
                   style={{ backgroundColor: std.hex }}
                   title={std.name}
                 />

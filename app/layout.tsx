@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import StagingBanner from "@/components/StagingBanner";
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
+  viewportFit: "cover",
   themeColor: "#111522",
 };
 
@@ -29,7 +31,8 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="h-full bg-[#f8f7f3] text-[#111522] antialiased selection:bg-[#ffdc45] selection:text-[#111522]">
+      <body className="h-full bg-[#f8f7f3] text-[#111522] antialiased selection:bg-[#ffdc45] selection:text-[#111522] overflow-x-hidden">
+        <StagingBanner />
         {children}
       </body>
     </html>

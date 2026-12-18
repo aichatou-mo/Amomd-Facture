@@ -7,7 +7,7 @@
 
 import { Invoice, CompanyProfile } from "./mock-data";
 import { formatFCFA } from "./money";
-import { generateInvoicePdfFile, downloadInvoicePdf } from "./invoice-pdf";
+import { generateInvoicePdfFileAsync, downloadInvoicePdf } from "./invoice-pdf";
 
 export interface ShareResult {
   success: boolean;
@@ -65,10 +65,10 @@ export async function shareInvoiceViaWhatsApp(
 ): Promise<ShareResult> {
   const messageText = buildInvoiceWhatsAppMessage(invoice);
 
-  // 1. Génération du fichier PDF physique (File object)
+  // 1. Génération du fichier PDF physique (File object) avec logo & modèle choisi
   let pdfFile: File;
   try {
-    pdfFile = generateInvoicePdfFile(invoice, company);
+    pdfFile = await generateInvoicePdfFileAsync(invoice, company);
   } catch (err) {
     console.error("Erreur de génération du PDF :", err);
     // Fallback immédiat vers l'URL WhatsApp si la génération PDF échoue

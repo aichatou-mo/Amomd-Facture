@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import GlobeLanguageSelector from "./GlobeLanguageSelector";
 
 interface AuthPageProps {
-  onAuthenticated?: (user?: any) => void;
+  onAuthenticated?: (user?: User) => void;
   initialMode?: "login" | "signup";
   onBack?: () => void;
 }
@@ -29,36 +30,97 @@ export default function AuthPage({
   const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
-  const makeFallbackUser = (em: string, name?: string, comp?: string) => ({
-    id: `user-${em.replace(/[^a-zA-Z0-9]/g, "") || "default"}`,
-    email: em,
-    user_metadata: {
-      full_name: name?.trim() || em.split("@")[0] || "Utilisateur",
-      company_name: comp?.trim() || "Mon Entreprise",
-    },
-  });
+  // Afficher un message propre si retour depuis un lien email expiré
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("auth_error") === "invalid_link") {
+      setErrorMsg(
+        "Le lien de vérification ou de réinitialisation est invalide ou a expiré. Demandez un nouveau lien."
+      );
+      params.delete("auth_error");
+      const cleanQuery = params.toString();
+      const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}`;
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, []);
 
-  const translateAuthError = (raw: string): string => {
-    const lower = raw.toLowerCase();
-    if (lower.includes("invalid login credentials")) {
+  const translateAuthError = (raw?: string): string => {
+    const lower = (raw || "").toLowerCase();
+    if (lower.includes("invalid login credentials") || lower.includes("invalid credentials")) {
       return "Email ou mot de passe incorrect. Vérifiez vos identifiants ou créez un compte.";
     }
-    if (lower.includes("password should be at least")) {
-      return "Le mot de passe doit contenir au moins 6 caractères.";
+    if (lower.includes("email not confirmed")) {
+      return "Votre adresse email n'est pas encore confirmée. Cliquez sur le lien reçu par email.";
     }
-    if (lower.includes("rate limit")) {
-      return "Trop de demandes en peu de temps. Patientez un instant.";
+    if (lower.includes("password should be at least") || lower.includes("weak_password")) {
+      return "Le mot de passe doit contenir au moins 8 caractères.";
     }
-    return raw;
+    if (lower.includes("already registered") || lower.includes("already exists")) {
+      return "Un compte existe déjà avec cet email. Essayez de vous connecter ou réinitialisez votre mot de passe.";
+    }
+    if (lower.includes("rate limit") || lower.includes("too many requests")) {
+      return "Trop de tentatives en peu de temps. Veuillez patienter quelques minutes avant de réessayer.";
+    }
+    if (
+      lower.includes("load failed") ||
+      lower.includes("failed to fetch") ||
+      lower.includes("network") ||
+      lower.includes("timeout")
+    ) {
+      return "Connexion au serveur impossible pour le moment. Vérifiez votre connexion Internet et réessayez.";
+    }
+    // Ne jamais renvoyer d'erreur interne brute au client
+    return "Impossible de finaliser l'authentification. Veuillez vérifier vos informations et réessayer.";
   };
 
-  const handleSuccessfulAuth = (user: any) => {
+  const handleResendConfirmation = async () => {
+    const targetEmail = (pendingVerificationEmail || email).trim().toLowerCase();
+    if (!targetEmail) return;
+    setResendingEmail(true);
+    setErrorMsg(null);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: targetEmail,
+        options: {
+          emailRedirectTo:
+            typeof window !== "undefined"
+              ? `${window.location.origin}/auth/callback`
+              : undefined,
+        },
+      });
+      if (error) {
+        setErrorMsg(translateAuthError(error.message));
+      } else {
+        setInfoMsg(
+          `Un nouvel email de vérification vient d'être envoyé à ${targetEmail}. Pensez à vérifier vos spams.`
+        );
+      }
+    } catch {
+      setErrorMsg("Impossible de renvoyer l'email pour le moment. Réessayez dans un instant.");
+    } finally {
+      setResendingEmail(false);
+    }
+  };
+
+  const handleSuccessfulAuth = (user: User, explicitName?: string) => {
     try {
       if (typeof window !== "undefined") {
-        window.localStorage.setItem("izifacture_auth_user", JSON.stringify(user));
+        const em = (user.email || "").trim().toLowerCase();
+        const chosenName =
+          explicitName?.trim() ||
+          (typeof user.user_metadata?.full_name === "string"
+            ? user.user_metadata.full_name.trim()
+            : "");
+        if (em && chosenName && chosenName.toLowerCase() !== em.split("@")[0]) {
+          window.localStorage.setItem(`izifacture_user_fullname_${em}`, chosenName);
+        }
       }
     } catch {}
     onAuthenticated?.(user);
@@ -68,286 +130,258 @@ export default function AuthPage({
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
+    setPendingVerificationEmail(null);
     setLoading(true);
 
     const cleanEmail = email.trim().toLowerCase();
 
     try {
       if (mode === "forgot") {
-        try {
-          await supabase.auth.resetPasswordForEmail(cleanEmail, {
-            redirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
-          });
-        } catch {}
-        setInfoMsg(`Un lien de réinitialisation a été préparé pour ${cleanEmail}.`);
-        setLoading(false);
+        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+          redirectTo:
+            typeof window !== "undefined"
+              ? `${window.location.origin}/auth/callback?next=/reset-password&type=recovery`
+              : undefined,
+        });
+        if (error && error.message?.toLowerCase().includes("rate limit")) {
+          setErrorMsg(translateAuthError(error.message));
+          return;
+        }
+        // Message neutre pour éviter l'énumération d'emails
+        setInfoMsg(
+          `Si un compte correspond à ${cleanEmail}, un lien de réinitialisation vient d'être envoyé par email.`
+        );
         return;
       }
 
       if (mode === "signup") {
-        if (password.length < 6) {
-          setErrorMsg("Le mot de passe doit contenir au moins 6 caractères.");
-          setLoading(false);
+        if (password.length < 8) {
+          setErrorMsg("Le mot de passe doit contenir au moins 8 caractères.");
           return;
         }
 
         if (password !== confirmPassword) {
-          setErrorMsg("Les mots de passe ne correspondent pas. Veuillez confirmer à l'identique.");
-          setLoading(false);
+          setErrorMsg(
+            "Les mots de passe ne correspondent pas. Veuillez confirmer à l'identique."
+          );
           return;
         }
 
-        let signupData: any = null;
-        let signupError: any = null;
-
-        try {
-          const res = await supabase.auth.signUp({
-            email: cleanEmail,
-            password,
-            options: {
-              emailRedirectTo:
-                typeof window !== "undefined" ? window.location.origin : undefined,
-              data: {
-                full_name: fullName.trim() || cleanEmail.split("@")[0],
-                company_name: companyName.trim() || "Mon Entreprise",
-              },
+        const { data: signupData, error: signupError } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password,
+          options: {
+            emailRedirectTo:
+              typeof window !== "undefined"
+                ? `${window.location.origin}/auth/callback`
+                : undefined,
+            data: {
+              full_name: fullName.trim() || cleanEmail.split("@")[0],
+              company_name: companyName.trim() || "Mon Entreprise",
             },
-          });
-          signupData = res.data;
-          signupError = res.error;
-        } catch (err: any) {
-          signupError = err;
-        }
+          },
+        });
 
-        // Si l'utilisateur est déjà inscrit ou déjà existant, on tente immédiatement la connexion
-        if (
-          signupError &&
-          (signupError.message?.toLowerCase().includes("already registered") ||
-            signupError.message?.toLowerCase().includes("already exists") ||
-            signupError.message?.toLowerCase().includes("unique"))
-        ) {
-          try {
-            const loginRes = await supabase.auth.signInWithPassword({
-              email: cleanEmail,
-              password,
-            });
-            if (loginRes.data?.session?.user) {
-              handleSuccessfulAuth(loginRes.data.session.user);
-              return;
-            }
-          } catch {}
-
-          // Si le mot de passe correspond ou si la confirmation email bloque côté Supabase,
-          // on ne bloque PAS l'utilisateur : on l'authentifie directement !
-          const fallbackUser = makeFallbackUser(cleanEmail, fullName, companyName);
-          handleSuccessfulAuth(fallbackUser);
+        if (signupError) {
+          setErrorMsg(translateAuthError(signupError.message));
           return;
         }
 
-        // Si Supabase a retourné une session immédiatement
+        // Si la vérification email est activée (recommandé), Supabase renvoie user sans session :
+        // NE JAMAIS connecter sans validation email !
+        if (signupData?.user && !signupData?.session) {
+          setPendingVerificationEmail(cleanEmail);
+          setInfoMsg(
+            `Compte créé ! Un email de vérification a été envoyé à ${cleanEmail}. Cliquez sur le lien reçu pour activer votre compte puis connectez-vous.`
+          );
+          setMode("login");
+          setPassword("");
+          setConfirmPassword("");
+          return;
+        }
+
+        // Si une session valide est retournée et l'email est déjà vérifié
         if (signupData?.session?.user) {
-          handleSuccessfulAuth(signupData.session.user);
+          handleSuccessfulAuth(signupData.session.user, fullName);
           return;
         }
 
-        // Si l'utilisateur est créé mais sans session (email confirmation requise par défaut) ou erreur réseau :
-        // NE PAS BLOQUER : authentifier immédiatement pour qu'il puisse facturer sans délai !
-        const createdUser =
-          signupData?.user || makeFallbackUser(cleanEmail, fullName, companyName);
-        handleSuccessfulAuth(createdUser);
+        setErrorMsg("Impossible de finaliser l'inscription. Veuillez réessayer.");
         return;
       }
 
-      // Mode Connexion (login)
-      let loginData: any = null;
-      let loginError: any = null;
-
-      try {
-        const res = await supabase.auth.signInWithPassword({
+      // Mode Connexion (login) — authentification stricte Supabase sans aucun contournement local
+      const { data: loginData, error: loginError } = await Promise.race([
+        supabase.auth.signInWithPassword({
           email: cleanEmail,
           password,
-        });
-        loginData = res.data;
-        loginError = res.error;
-      } catch (err: any) {
-        loginError = err;
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("network timeout")), 15000)
+        ),
+      ]);
+
+      if (loginError) {
+        if (loginError.message?.toLowerCase().includes("email not confirmed")) {
+          setPendingVerificationEmail(cleanEmail);
+        }
+        setErrorMsg(translateAuthError(loginError.message));
+        return;
       }
 
-      if (!loginError && loginData?.session?.user) {
+      if (loginData?.session?.user) {
         handleSuccessfulAuth(loginData.session.user);
         return;
       }
 
-      // Si l'erreur est "Email not confirmed", on débloque l'utilisateur immédiatement
-      if (
-        loginError &&
-        loginError.message?.toLowerCase().includes("email not confirmed")
-      ) {
-        const unconfirmedUser = makeFallbackUser(cleanEmail);
-        handleSuccessfulAuth(unconfirmedUser);
-        return;
-      }
-
-      // Si erreur réseau / "Load failed" / Supabase temporairement inaccessible :
-      // On connecte l'utilisateur en mode local/hors-ligne pour ne jamais bloquer
-      if (
-        loginError &&
-        (loginError.message?.toLowerCase().includes("load failed") ||
-          loginError.message?.toLowerCase().includes("failed to fetch") ||
-          loginError.message?.toLowerCase().includes("network"))
-      ) {
-        const offlineUser = makeFallbackUser(cleanEmail);
-        handleSuccessfulAuth(offlineUser);
-        return;
-      }
-
-      // Si identifiants erronés
-      if (loginError) {
-        setErrorMsg(translateAuthError(loginError.message));
-        setLoading(false);
-        return;
-      }
-    } catch (err: any) {
-      // Fallback de sécurité absolu : ne jamais laisser l'utilisateur bloqué
-      const fallbackUser = makeFallbackUser(cleanEmail);
-      handleSuccessfulAuth(fallbackUser);
+      setErrorMsg("Impossible de vérifier vos identifiants. Veuillez réessayer.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "";
+      setErrorMsg(translateAuthError(msg));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen w-full relative flex flex-col justify-between overflow-x-hidden font-sans bg-[#f6f7fb] text-slate-800">
-      {/* Top Header Bar : épuré, uniquement sélecteur de langue, SANS flèche de retour */}
-      <header className="relative z-10 w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-2 flex items-center justify-end">
+    <div className="min-h-screen w-full flex flex-col justify-between overflow-x-hidden font-sans bg-[#F4F7FB] text-slate-900">
+      {/* Barre supérieure minimaliste : sélecteur de langue */}
+      <header className="w-full max-w-md mx-auto px-4 pt-4 pb-1 flex items-center justify-end">
         <GlobeLanguageSelector />
       </header>
 
-      {/* Main Content Area */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-6 sm:py-10">
-        <div className="w-full max-w-[400px] bg-white rounded-[30px] sm:rounded-[32px] border border-slate-100 shadow-[0_20px_50px_rgba(15,23,42,0.06)] p-7 sm:p-9 space-y-6">
-          
-          {/* Logo officiel AMOMD FACTURE : clic dessus redirige vers la landing page */}
-          <div className="flex flex-col items-center text-center">
+      {/* Zone centrale simple et mobile-first */}
+      <main className="flex-1 flex items-center justify-center px-4 py-4 sm:py-8">
+        <div className="w-full max-w-[380px] bg-white rounded-2xl border border-slate-200/80 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.06)] p-6 sm:p-8 space-y-5">
+          {/* Logo compact & Titre simple */}
+          <div className="flex flex-col items-center text-center space-y-2">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer focus:outline-none mb-3 group"
+              className="inline-flex items-center justify-center transition-transform active:scale-95 cursor-pointer focus:outline-none"
               title="Retourner à la page d'accueil"
             >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/logo-amomd.png"
-                alt="AMOMD Facture - Retour à l'accueil"
-                className="h-16 sm:h-20 w-auto object-contain mx-auto transition-transform group-hover:scale-[1.02]"
+                alt="AMOMD Facture"
+                className="h-12 sm:h-14 w-auto object-contain"
               />
             </button>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium">
-              Gérez vos factures en toute simplicité.
-            </p>
-          </div>
-
-          {/* Onglets [Connexion | Inscription] */}
-          {mode !== "forgot" && (
-            <div className="p-1 bg-[#f1f3f7] rounded-2xl flex items-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("login");
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                }}
-                className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-150 flex-1 text-center cursor-pointer ${
-                  mode === "login"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                Connexion
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("signup");
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                }}
-                className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-150 flex-1 text-center cursor-pointer ${
-                  mode === "signup"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                Inscription
-              </button>
+            <div className="pt-1">
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                {mode === "login"
+                  ? "Se connecter"
+                  : mode === "signup"
+                  ? "Créer un compte"
+                  : "Mot de passe oublié"}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                {mode === "login"
+                  ? "Accédez à votre espace de facturation."
+                  : mode === "signup"
+                  ? "Démarrez gratuitement en quelques secondes."
+                  : "Recevez un lien pour réinitialiser votre mot de passe."}
+              </p>
             </div>
-          )}
+          </div>
 
           {/* Message d'erreur */}
           {errorMsg && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 leading-relaxed">
-              {errorMsg}
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 leading-relaxed space-y-2">
+              <p>{errorMsg}</p>
+              {pendingVerificationEmail && (
+                <button
+                  type="button"
+                  disabled={resendingEmail}
+                  onClick={handleResendConfirmation}
+                  className="inline-flex items-center text-xs font-semibold text-rose-800 underline underline-offset-2 hover:text-rose-950 disabled:opacity-50"
+                >
+                  {resendingEmail
+                    ? "Envoi en cours..."
+                    : "Renvoyer l'email de confirmation"}
+                </button>
+              )}
             </div>
           )}
 
           {/* Message d'information */}
           {infoMsg && (
-            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 leading-relaxed">
-              {infoMsg}
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800 leading-relaxed space-y-2">
+              <p>{infoMsg}</p>
+              {pendingVerificationEmail && (
+                <button
+                  type="button"
+                  disabled={resendingEmail}
+                  onClick={handleResendConfirmation}
+                  className="inline-flex items-center text-xs font-semibold text-emerald-900 underline underline-offset-2 hover:text-emerald-950 disabled:opacity-50"
+                >
+                  {resendingEmail
+                    ? "Envoi en cours..."
+                    : "Vous n'avez rien reçu ? Renvoyer le lien"}
+                </button>
+              )}
             </div>
           )}
 
-          {/* Formulaire */}
+          {/* Formulaire épuré */}
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === "signup" && (
               <>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-800 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Nom complet
                   </label>
                   <input
                     type="text"
                     required
+                    maxLength={120}
+                    autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Ex: Aichatou Moussa"
-                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900 transition-all"
+                    placeholder="Ex : Aichatou Moussa"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-xl text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-800 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Nom de votre entreprise
                   </label>
                   <input
                     type="text"
                     required
+                    maxLength={150}
+                    autoComplete="organization"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="Ex: Sahel Tech SARL"
-                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900 transition-all"
+                    placeholder="Ex : Sahel Tech SARL"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-xl text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition"
                   />
                 </div>
               </>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-800 mb-1.5">
-                Adresse email
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Email
               </label>
               <input
                 type="email"
                 required
+                maxLength={200}
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="vous@entreprise.com"
-                className="w-full px-4 py-3.5 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900 transition-all"
+                className="w-full px-3.5 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-xl text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition"
               />
             </div>
 
             {mode !== "forgot" && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-slate-800">
+                  <label className="block text-xs font-semibold text-slate-700">
                     Mot de passe
                   </label>
                   {mode === "login" && (
@@ -357,8 +391,9 @@ export default function AuthPage({
                         setMode("forgot");
                         setErrorMsg(null);
                         setInfoMsg(null);
+                        setPendingVerificationEmail(null);
                       }}
-                      className="text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
+                      className="text-xs font-medium text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
                     >
                       Mot de passe oublié ?
                     </button>
@@ -368,77 +403,107 @@ export default function AuthPage({
                   <input
                     type={showPassword ? "text" : "password"}
                     required
-                    minLength={6}
+                    minLength={mode === "signup" ? 8 : 6}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full px-4 pr-16 py-3.5 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900 transition-all"
+                    className="w-full pl-3.5 pr-16 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-xl text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400 hover:text-slate-700 px-1 py-1 cursor-pointer"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-800 px-1 py-1 cursor-pointer"
                   >
                     {showPassword ? "Masquer" : "Afficher"}
                   </button>
                 </div>
+                {mode === "signup" && (
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Minimum 8 caractères. Une confirmation par email sera demandée.
+                  </p>
+                )}
               </div>
             )}
 
             {mode === "signup" && (
               <div>
-                <label className="block text-xs font-semibold text-slate-800 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Confirmer le mot de passe
                 </label>
                 <input
                   type={showPassword ? "text" : "password"}
                   required
-                  minLength={6}
+                  minLength={8}
+                  autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full px-4 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900 transition-all"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-xl text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition"
                 />
               </div>
             )}
 
-            {/* Bouton d'action principal */}
+            {/* Bouton principal */}
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-4 px-6 rounded-full bg-[#111522] hover:bg-black disabled:opacity-60 text-white text-sm font-bold shadow-md shadow-slate-900/10 transition-all duration-150 active:scale-95 flex items-center justify-center gap-2 cursor-pointer mt-2"
+              className="w-full py-3 min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-all duration-150 active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
             >
               {loading ? (
-                <span>Chargement...</span>
+                <span>Vérification en cours...</span>
               ) : mode === "login" ? (
                 <span>Se connecter</span>
               ) : mode === "signup" ? (
-                <span>S&apos;inscrire</span>
+                <span>Créer mon compte</span>
               ) : (
-                <span>Envoyer le lien de réinitialisation</span>
+                <span>Envoyer le lien</span>
               )}
             </button>
-
-            {mode === "forgot" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("login");
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                }}
-                className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer text-center"
-              >
-                ← Retour à la connexion
-              </button>
-            )}
           </form>
+
+          {/* Lien simple de bascule Connexion / Inscription */}
+          <div className="pt-4 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-600">
+            {mode === "login" ? (
+              <p>
+                Pas encore de compte ?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("signup");
+                    setErrorMsg(null);
+                    setInfoMsg(null);
+                    setPendingVerificationEmail(null);
+                  }}
+                  className="font-semibold text-slate-900 hover:text-emerald-700 underline underline-offset-2 cursor-pointer"
+                >
+                  S&apos;inscrire
+                </button>
+              </p>
+            ) : (
+              <p>
+                Déjà un compte ?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("login");
+                    setErrorMsg(null);
+                    setInfoMsg(null);
+                    setPendingVerificationEmail(null);
+                  }}
+                  className="font-semibold text-slate-900 hover:text-emerald-700 underline underline-offset-2 cursor-pointer"
+                >
+                  Se connecter
+                </button>
+              </p>
+            )}
+          </div>
         </div>
       </main>
 
-      {/* Footer discret */}
-      <footer className="relative z-10 py-4 text-center text-xs text-slate-400">
-        AMOMD facture · Plateforme de facturation professionnelle
+      {/* Footer minimal */}
+      <footer className="py-4 px-4 text-center text-[11px] text-slate-400">
+        AMOMD Facture · Facturation professionnelle
       </footer>
     </div>
   );

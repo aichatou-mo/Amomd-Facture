@@ -5,13 +5,14 @@ import { createPortal } from "react-dom";
 import {
   Invoice,
   InvoiceItem,
+  LineReduction,
   Client,
   PaymentMethodType,
   CompanyProfile,
   DEFAULT_COMPANY,
   InvoiceType,
 } from "@/lib/mock-data";
-import { formatFCFA, calculateTotals } from "@/lib/money";
+import { formatFCFA, calculateTotals, computeLineTotals, generateSequentialInvoiceNumber } from "@/lib/money";
 import {
   IconPlus,
   IconTrash,
@@ -20,8 +21,9 @@ import {
   IconCheck,
 } from "./Icons";
 import InvoiceLivePreview from "./InvoiceLivePreview";
+import SuccessDialog from "./SuccessDialog";
 import { downloadInvoicePdf } from "@/lib/invoice-pdf";
-import { useTranslation } from "@/lib/i18n";
+import { useTranslation, formatMoneyLang, localizeDigits } from "@/lib/i18n";
 
 export interface SaveInvoiceOptions {
   navigateTo?: "invoices" | "invoice-detail" | "stay";
@@ -30,6 +32,7 @@ export interface SaveInvoiceOptions {
 interface CreateInvoicePageProps {
   clients: Client[];
   companies?: CompanyProfile[];
+  existingInvoices?: Invoice[];
   activeCompany?: CompanyProfile;
   editingInvoice?: Invoice | null;
   preselectedClientId?: string | null;
@@ -40,6 +43,9 @@ interface CreateInvoicePageProps {
   onNavigateToInvoices?: () => void;
   onNavigateToDetail?: (invoice: Invoice) => void;
   onCancel: () => void;
+  isCompanyConfigured?: boolean;
+  onGoToSettings?: () => void;
+  onGoToClients?: () => void;
 }
 
 function generateInvoiceNum(type: InvoiceType): string {
@@ -52,6 +58,7 @@ function generateInvoiceNum(type: InvoiceType): string {
 
 export default function CreateInvoicePage({
   clients,
+  existingInvoices = [],
   activeCompany = DEFAULT_COMPANY,
   editingInvoice,
   preselectedClientId,
@@ -59,9 +66,13 @@ export default function CreateInvoicePage({
   onNavigateToInvoices,
   onNavigateToDetail,
   onCancel,
+  isCompanyConfigured = true,
+  onGoToSettings,
+  onGoToClients,
 }: CreateInvoicePageProps) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [mounted, setMounted] = useState(false);
+  const [bypassSetupGate, setBypassSetupGate] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -73,12 +84,35 @@ export default function CreateInvoicePage({
     }
   }, []);
 
-  const issuerCompany: CompanyProfile = editingInvoice?.company || activeCompany;
+  // Toujours utiliser le profil entreprise à jour depuis Paramètres
+  const issuerCompany: CompanyProfile = activeCompany || editingInvoice?.company || DEFAULT_COMPANY;
+
+  // Lecture du brouillon temporaire en cours (pour ne JAMAIS perdre la facture si l'utilisateur va dans Paramètres)
+  const DRAFT_KEY = "amomd_invoice_draft_v1";
+  const initialDraft = (() => {
+    if (editingInvoice || typeof window === "undefined") return null;
+    try {
+      const raw = window.sessionStorage.getItem(DRAFT_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const clearDraft = () => {
+    try {
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem(DRAFT_KEY);
+      }
+    } catch {}
+  };
 
   // Étape 1 : Choix vertical du type de facture -> 1 clic ouvre directement l'étape 2
-  const [currentStep, setCurrentStep] = useState<"choose-type" | "fill-details">(() =>
-    editingInvoice || preselectedClientId ? "fill-details" : "choose-type"
-  );
+  const [currentStep, setCurrentStep] = useState<"choose-type" | "fill-details">(() => {
+    if (editingInvoice || preselectedClientId) return "fill-details";
+    if (initialDraft?.currentStep === "fill-details") return "fill-details";
+    return "choose-type";
+  });
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -95,6 +129,7 @@ export default function CreateInvoicePage({
       return "avoir";
     }
     if (editingInvoice?.number?.startsWith("PRO-")) return "proforma";
+    if (initialDraft?.invoiceType) return initialDraft.invoiceType;
     return "doit";
   });
 
@@ -108,7 +143,7 @@ export default function CreateInvoicePage({
     editingInvoice?.proformaValidityDays || 30
   );
 
-  // Mode client : sélection dans l'annuaire OU saisie directe d'un nouveau client
+  // Sélection directe d'un client enregistré dans l'annuaire (pas de doublon avec la page Clients)
   const matchedExistingClient = editingInvoice
     ? clients.find(
         (c) => c.name.trim().toLowerCase() === editingInvoice.clientName.trim().toLowerCase()
@@ -117,38 +152,17 @@ export default function CreateInvoicePage({
     ? clients.find((c) => c.id === preselectedClientId)
     : clients[0];
 
-  const [clientMode, setClientMode] = useState<"existing" | "new">(() => {
-    if (editingInvoice && !matchedExistingClient) return "new";
-    if (clients.length === 0) return "new";
-    return "existing";
+  const EDITING_CLIENT_ID = "__editing_client__";
+  const [selectedClientId, setSelectedClientId] = useState<string>(() => {
+    if (editingInvoice) {
+      return matchedExistingClient?.id || EDITING_CLIENT_ID;
+    }
+    if (preselectedClientId) return preselectedClientId;
+    if (initialDraft?.selectedClientId && clients.some((c) => c.id === initialDraft.selectedClientId)) {
+      return initialDraft.selectedClientId;
+    }
+    return matchedExistingClient?.id || clients[0]?.id || "";
   });
-
-  const [selectedClientId, setSelectedClientId] = useState<string>(
-    matchedExistingClient?.id || clients[0]?.id || ""
-  );
-
-  // Saisie directe d'un client
-  const [newClientName, setNewClientName] = useState<string>(
-    editingInvoice && !matchedExistingClient ? editingInvoice.clientName : ""
-  );
-  const [newClientContact, setNewClientContact] = useState<string>(
-    editingInvoice && !matchedExistingClient ? (editingInvoice as any).clientContactPerson || "" : ""
-  );
-  const [newClientNif, setNewClientNif] = useState<string>(
-    editingInvoice && !matchedExistingClient ? (editingInvoice as any).clientNif || "" : ""
-  );
-  const [newClientPhone, setNewClientPhone] = useState<string>(
-    editingInvoice && !matchedExistingClient ? editingInvoice.clientPhone || "" : ""
-  );
-  const [newClientEmail, setNewClientEmail] = useState<string>(
-    editingInvoice && !matchedExistingClient ? editingInvoice.clientEmail || "" : ""
-  );
-  const [newClientCity, setNewClientCity] = useState<string>(
-    editingInvoice && !matchedExistingClient ? editingInvoice.clientCity || "" : ""
-  );
-  const [newClientAddress, setNewClientAddress] = useState<string>(
-    editingInvoice && !matchedExistingClient ? editingInvoice.clientAddress || "" : ""
-  );
 
   // Références pour fermeture au clic en dehors
   const deductionsRef = useRef<HTMLDivElement>(null);
@@ -175,11 +189,15 @@ export default function CreateInvoicePage({
     }
   }, [clients, preselectedClientId, selectedClientId]);
 
-  const isCustomModel = issuerCompany.invoiceTemplateId === "custom";
-  const customData = issuerCompany.customInvoiceData;
+  const resolveStdTemplate = (tpl?: string) =>
+    tpl && ["tpl-1", "tpl-2", "tpl-3", "tpl-4"].includes(tpl) ? tpl : "tpl-1";
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
-    editingInvoice?.templateId || issuerCompany.invoiceTemplateId || "tpl-1"
+    resolveStdTemplate(
+      initialDraft?.selectedTemplateId ||
+        editingInvoice?.templateId ||
+        issuerCompany.invoiceTemplateId
+    )
   );
 
   const todayStr = new Date().toISOString().split("T")[0];
@@ -188,36 +206,58 @@ export default function CreateInvoicePage({
     .split("T")[0];
 
   const [issueDate, setIssueDate] = useState<string>(
-    editingInvoice ? editingInvoice.issueDate : todayStr
+    editingInvoice ? editingInvoice.issueDate : initialDraft?.issueDate || todayStr
   );
   const [dueDate, setDueDate] = useState<string>(
-    editingInvoice ? editingInvoice.dueDate : defaultDue
+    editingInvoice ? editingInvoice.dueDate : initialDraft?.dueDate || defaultDue
   );
 
   const [invoiceObject, setInvoiceObject] = useState<string>(
-    editingInvoice?.object || ""
+    editingInvoice?.object || initialDraft?.invoiceObject || ""
   );
 
-  const [invoiceNumber, setInvoiceNumber] = useState<string>(
-    editingInvoice?.number || generateInvoiceNum("doit")
-  );
+  const [invoiceNumber, setInvoiceNumber] = useState<string>(() => {
+    if (editingInvoice?.number) return editingInvoice.number;
+    const savedNum = initialDraft?.invoiceNumber;
+    // Si un ancien brouillon contenait un numéro aléatoire (4 chiffres), le remplacer par le numéro séquentiel officiel
+    if (savedNum && !/^(?:FAC|AV|AVOIR|PRO)-20\d{2}-\d{4}$/i.test(savedNum)) {
+      return savedNum;
+    }
+    return generateSequentialInvoiceNumber(existingInvoices, "doit", todayStr);
+  });
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>(
-    editingInvoice?.paymentMethod ||
-      issuerCompany.defaultPaymentMethod ||
-      "Mobile Money"
+    editingInvoice?.paymentMethod || initialDraft?.paymentMethod || "Au choix"
   );
   const [paymentDetail, setPaymentDetail] = useState<string>(
-    editingInvoice?.paymentDetail ||
-      issuerCompany.defaultPaymentDetail ||
-      ""
+    editingInvoice?.paymentDetail || ""
   );
+
+  // Remises commerciales en CASCADE (jamais additionnées : 1ère remise, 2ème remise, 3ème...)
+  const [cascadeDiscountRates, setCascadeDiscountRates] = useState<number[]>(() => {
+    if (editingInvoice?.cascadeDiscounts && editingInvoice.cascadeDiscounts.length > 0) {
+      return editingInvoice.cascadeDiscounts.map((s) => s.rate);
+    }
+    if (editingInvoice) {
+      const list: number[] = [];
+      if ((editingInvoice.discountPercent ?? 0) > 0) list.push(editingInvoice.discountPercent!);
+      if ((editingInvoice.secondDiscountPercent ?? 0) > 0) list.push(editingInvoice.secondDiscountPercent!);
+      return list.length > 0 ? list : [0];
+    }
+    if (Array.isArray(initialDraft?.cascadeDiscountRates) && initialDraft.cascadeDiscountRates.length > 0) {
+      return initialDraft.cascadeDiscountRates;
+    }
+    return [0];
+  });
 
   // Sections optionnelles repliées par défaut pour garder un formulaire aéré et lumineux
   const [showAdvancedDeductions, setShowAdvancedDeductions] = useState<boolean>(() => {
+    if (initialDraft?.showAdvancedDeductions) return true;
     if (!editingInvoice) return false;
     return (
       (editingInvoice.discountPercent ?? 0) > 0 ||
+      (editingInvoice.secondDiscountPercent ?? 0) > 0 ||
+      (editingInvoice.transportAmount ?? 0) > 0 ||
       (editingInvoice.escomptePercent ?? 0) > 0 ||
       (editingInvoice.advanceAmount ?? 0) > 0 ||
       (editingInvoice.precompteRate ?? 0) > 0 ||
@@ -231,8 +271,7 @@ export default function CreateInvoicePage({
       editingInvoice.poNumber ||
         editingInvoice.contractNumber ||
         editingInvoice.vendorNumber ||
-        editingInvoice.ltiNumber ||
-        editingInvoice.bankAccountRef
+        editingInvoice.ltiNumber
     );
   });
 
@@ -246,31 +285,47 @@ export default function CreateInvoicePage({
   const [ltiNumber, setLtiNumber] = useState<string>(
     editingInvoice?.ltiNumber || ""
   );
-  const [bankAccountRef, setBankAccountRef] = useState<string>(
-    editingInvoice?.bankAccountRef || issuerCompany.bankAccount || ""
-  );
 
   // TVA 100% variable (modifiable librement selon le taux applicable)
   const [taxRate, setTaxRate] = useState<number>(
-    editingInvoice?.taxRate ?? issuerCompany.defaultTaxRate ?? 19
+    editingInvoice?.taxRate ?? initialDraft?.taxRate ?? issuerCompany.defaultTaxRate ?? 19
   );
-  const [discountPercent, setDiscountPercent] = useState<number>(
-    editingInvoice?.discountPercent ?? 0
+  const [transportAmount, setTransportAmount] = useState<number>(
+    editingInvoice?.transportAmount ?? initialDraft?.transportAmount ?? 0
   );
   const [escomptePercent, setEscomptePercent] = useState<number>(
-    editingInvoice?.escomptePercent ?? 0
+    editingInvoice?.escomptePercent ?? initialDraft?.escomptePercent ?? 0
   );
   const [advanceAmount, setAdvanceAmount] = useState<number>(
-    editingInvoice?.advanceAmount ?? 0
+    editingInvoice?.advanceAmount ?? initialDraft?.advanceAmount ?? 0
   );
   const [consignationAmount, setConsignationAmount] = useState<number>(
-    editingInvoice?.consignationAmount ?? 0
+    editingInvoice?.consignationAmount ?? initialDraft?.consignationAmount ?? 0
   );
   const [precompteRate, setPrecompteRate] = useState<number>(
-    editingInvoice?.precompteRate ?? editingInvoice?.isbRate ?? 0
+    editingInvoice?.precompteRate ?? editingInvoice?.isbRate ?? initialDraft?.precompteRate ?? 0
   );
 
-  // Lignes de facturation — vierges et propres à la création (aucune donnée fictive)
+  // Synchronisation automatique dès que l'utilisateur enregistre un modèle ou taux dans Paramètres
+  const prevCompanyTplRef = useRef<string | undefined>(issuerCompany.invoiceTemplateId);
+  const prevCompanyTaxRef = useRef<number | undefined>(issuerCompany.defaultTaxRate);
+  useEffect(() => {
+    if (!editingInvoice) {
+      if (issuerCompany.invoiceTemplateId !== prevCompanyTplRef.current) {
+        prevCompanyTplRef.current = issuerCompany.invoiceTemplateId;
+        setSelectedTemplateId(resolveStdTemplate(issuerCompany.invoiceTemplateId));
+      }
+      if (
+        issuerCompany.defaultTaxRate !== undefined &&
+        issuerCompany.defaultTaxRate !== prevCompanyTaxRef.current
+      ) {
+        prevCompanyTaxRef.current = issuerCompany.defaultTaxRate;
+        setTaxRate(issuerCompany.defaultTaxRate);
+      }
+    }
+  }, [issuerCompany.invoiceTemplateId, issuerCompany.defaultTaxRate, editingInvoice]);
+
+  // Lignes de facturation — avec réductions commerciales (remises) et financières (escomptes) en cascade par ligne
   const [items, setItems] = useState<
     Array<{
       id: string;
@@ -278,18 +333,37 @@ export default function CreateInvoicePage({
       unit: string;
       quantity: number;
       unitPrice: number;
+      discountPercent?: number;
+      reductions?: LineReduction[];
       currency?: string;
     }>
   >(() => {
     if (editingInvoice && editingInvoice.items && editingInvoice.items.length > 0) {
-      return editingInvoice.items.map((it) => ({
-        id: it.id,
-        description: it.description,
-        unit: it.unit || "Unité",
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-        currency: it.currency || "FCFA",
-      }));
+      return editingInvoice.items.map((it) => {
+        const initialReds: LineReduction[] =
+          Array.isArray(it.reductions) && it.reductions.length > 0
+            ? it.reductions.map((r, rIdx) => ({
+                id: r.id || `red-${it.id}-${rIdx}`,
+                type: r.type === "escompte" ? "escompte" : "remise",
+                rate: Number(r.rate) || 0,
+              }))
+            : Number(it.discountPercent) > 0
+            ? [{ id: `red-${it.id}-0`, type: "remise", rate: Number(it.discountPercent) }]
+            : [];
+        return {
+          id: it.id,
+          description: it.description,
+          unit: it.unit || "Unité",
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          discountPercent: it.discountPercent || 0,
+          reductions: initialReds,
+          currency: it.currency || "FCFA",
+        };
+      });
+    }
+    if (Array.isArray(initialDraft?.items) && initialDraft.items.length > 0) {
+      return initialDraft.items;
     }
     return [
       {
@@ -298,16 +372,81 @@ export default function CreateInvoicePage({
         unit: "Unité",
         quantity: 1,
         unitPrice: 0,
+        discountPercent: 0,
+        reductions: [],
         currency: "FCFA",
       },
     ];
   });
 
-  const [mobileTab, setMobileTab] = useState<"form" | "preview">("form");
+  const [mobileTab, setMobileTab] = useState<"form" | "preview">(
+    initialDraft?.mobileTab === "preview" ? "preview" : "form"
+  );
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [savedInvoiceModal, setSavedInvoiceModal] = useState<Invoice | null>(null);
+  const [savedInvoiceModal, setSavedInvoiceModal] = useState<{
+    invoice: Invoice;
+    isEdit: boolean;
+  } | null>(null);
+  const [actionDialog, setActionDialog] = useState<{
+    icon: "download" | "print" | "check";
+    title: string;
+    message: string;
+    badge?: string;
+  } | null>(null);
+
+  // Sauvegarde automatique du brouillon en cours (ne jamais perdre la facture si on va dans Paramètres)
+  useEffect(() => {
+    if (editingInvoice || typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+          currentStep,
+          invoiceType,
+          selectedClientId,
+          selectedTemplateId,
+          issueDate,
+          dueDate,
+          invoiceObject,
+          invoiceNumber,
+          paymentMethod,
+          cascadeDiscountRates,
+          showAdvancedDeductions,
+          taxRate,
+          transportAmount,
+          escomptePercent,
+          advanceAmount,
+          consignationAmount,
+          precompteRate,
+          items,
+          mobileTab,
+        })
+      );
+    } catch {}
+  }, [
+    editingInvoice,
+    currentStep,
+    invoiceType,
+    selectedClientId,
+    selectedTemplateId,
+    issueDate,
+    dueDate,
+    invoiceObject,
+    invoiceNumber,
+    paymentMethod,
+    cascadeDiscountRates,
+    showAdvancedDeductions,
+    taxRate,
+    transportAmount,
+    escomptePercent,
+    advanceAmount,
+    consignationAmount,
+    precompteRate,
+    items,
+    mobileTab,
+  ]);
 
   useEffect(() => {
     if (showPrintModal || savedInvoiceModal) {
@@ -320,39 +459,35 @@ export default function CreateInvoicePage({
   }, [showPrintModal, savedInvoiceModal]);
 
   const selectedClient =
-    clientMode === "existing"
-      ? clients.find((c) => c.id === selectedClientId) || clients[0]
-      : null;
+    selectedClientId === EDITING_CLIENT_ID
+      ? null
+      : clients.find((c) => c.id === selectedClientId) || null;
 
-  const resolvedClientName =
-    clientMode === "existing"
-      ? selectedClient?.name || ""
-      : newClientName.trim();
-  const resolvedClientEmail =
-    clientMode === "existing"
-      ? selectedClient?.email || ""
-      : newClientEmail.trim();
-  const resolvedClientPhone =
-    clientMode === "existing"
-      ? selectedClient?.phone || ""
-      : newClientPhone.trim();
-  const resolvedClientCity =
-    clientMode === "existing"
-      ? selectedClient?.city || ""
-      : newClientCity.trim();
-  const resolvedClientAddress =
-    clientMode === "existing"
-      ? selectedClient?.address || ""
-      : newClientAddress.trim();
+  const isEditingFallbackClient =
+    Boolean(editingInvoice) && selectedClientId === EDITING_CLIENT_ID;
 
+  const resolvedClientName = selectedClient?.name || (isEditingFallbackClient ? editingInvoice!.clientName : "");
+  const resolvedClientContact =
+    selectedClient?.contactPerson || (isEditingFallbackClient ? editingInvoice?.clientContactPerson || "" : "");
+  const resolvedClientNif =
+    selectedClient?.nif || (isEditingFallbackClient ? editingInvoice?.clientNif || "" : "");
+  const resolvedClientEmail = selectedClient?.email || (isEditingFallbackClient ? editingInvoice!.clientEmail : "");
+  const resolvedClientPhone = selectedClient?.phone || (isEditingFallbackClient ? editingInvoice!.clientPhone : "");
+  const resolvedClientCity = selectedClient?.city || (isEditingFallbackClient ? editingInvoice!.clientCity : "");
+  const resolvedClientAddress = selectedClient?.address || (isEditingFallbackClient ? editingInvoice?.clientAddress || "" : "");
+
+  const activeCascadeRates = cascadeDiscountRates.filter((r) => r > 0);
   const totals = calculateTotals(
     items,
-    discountPercent,
+    activeCascadeRates[0] || 0,
     taxRate,
     escomptePercent,
     advanceAmount,
     precompteRate,
-    consignationAmount
+    consignationAmount,
+    activeCascadeRates[1] || 0,
+    activeCascadeRates.slice(2),
+    transportAmount
   );
 
   const handleAddItem = () => {
@@ -364,9 +499,64 @@ export default function CreateInvoicePage({
         unit: "Unité",
         quantity: 1,
         unitPrice: 0,
+        discountPercent: 0,
+        reductions: [],
         currency: "FCFA",
       },
     ]);
+  };
+
+  const handleAddLineReduction = (itemId: string, type: "remise" | "escompte") => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== itemId) return it;
+        const current = Array.isArray(it.reductions) ? it.reductions : [];
+        return {
+          ...it,
+          reductions: [
+            ...current,
+            { id: `red-${Date.now()}-${current.length}`, type, rate: 0 },
+          ],
+        };
+      })
+    );
+  };
+
+  const handleUpdateLineReduction = (
+    itemId: string,
+    redIndex: number,
+    field: "type" | "rate",
+    value: string | number
+  ) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== itemId) return it;
+        const current = Array.isArray(it.reductions) ? it.reductions : [];
+        const updated = current.map((r, idx) => {
+          if (idx !== redIndex) return r;
+          if (field === "type") {
+            return { ...r, type: value === "escompte" ? ("escompte" as const) : ("remise" as const) };
+          }
+          const pct = Math.max(0, Math.min(100, Number(value) || 0));
+          return { ...r, rate: pct };
+        });
+        return { ...it, reductions: updated, discountPercent: 0 };
+      })
+    );
+  };
+
+  const handleRemoveLineReduction = (itemId: string, redIndex: number) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== itemId) return it;
+        const current = Array.isArray(it.reductions) ? it.reductions : [];
+        return {
+          ...it,
+          reductions: current.filter((_, idx) => idx !== redIndex),
+          discountPercent: 0,
+        };
+      })
+    );
   };
 
   const handleRemoveItem = (id: string) => {
@@ -376,7 +566,7 @@ export default function CreateInvoicePage({
 
   const handleUpdateItem = (
     id: string,
-    field: "description" | "unit" | "quantity" | "unitPrice" | "currency",
+    field: "description" | "unit" | "quantity" | "unitPrice" | "discountPercent" | "currency",
     value: string | number
   ) => {
     setItems(
@@ -388,6 +578,10 @@ export default function CreateInvoicePage({
         if (field === "quantity") {
           const qty = Math.max(0, Number(value) || 0);
           return { ...i, quantity: qty };
+        }
+        if (field === "discountPercent") {
+          const pct = Math.max(0, Math.min(100, Number(value) || 0));
+          return { ...i, discountPercent: pct };
         }
         const numeric = Math.max(0, Math.round(Number(value) || 0));
         return { ...i, [field]: numeric };
@@ -402,42 +596,11 @@ export default function CreateInvoicePage({
   ) => {
     setInvoiceType(newType);
     if (!editingInvoice) {
-      setInvoiceNumber(generateInvoiceNum(newType));
+      setInvoiceNumber(generateSequentialInvoiceNumber(existingInvoices, newType, issueDate));
     }
     if (autoAdvance) {
       setCurrentStep("fill-details");
     }
-  };
-
-  const loadCustomTemplateValues = () => {
-    if (!customData) return;
-    if (customData.number) setInvoiceNumber(customData.number);
-    if (customData.object) setInvoiceObject(customData.object);
-    if (customData.poNumber) setPoNumber(customData.poNumber);
-    if (customData.contractNumber) setContractNumber(customData.contractNumber);
-    if (customData.vendorNumber) setVendorNumber(customData.vendorNumber);
-    if (customData.ltiNumber) setLtiNumber(customData.ltiNumber);
-    if (customData.bankAccountRef) setBankAccountRef(customData.bankAccountRef);
-    if (customData.paymentMethod) setPaymentMethod(customData.paymentMethod);
-    if (customData.paymentDetail) setPaymentDetail(customData.paymentDetail);
-    if (customData.taxRate !== undefined) setTaxRate(customData.taxRate);
-    if (customData.discountPercent !== undefined)
-      setDiscountPercent(customData.discountPercent);
-    if (customData.precompteRate !== undefined)
-      setPrecompteRate(customData.precompteRate);
-    if (customData.items && customData.items.length > 0) {
-      setItems(
-        customData.items.map((it, idx) => ({
-          id: it.id || `custom-${idx + 1}`,
-          description: it.description,
-          unit: it.unit || "Unité",
-          quantity: it.quantity,
-          unitPrice: it.unitPrice,
-          currency: it.currency || "FCFA",
-        }))
-      );
-    }
-    setSelectedTemplateId("custom");
   };
 
   const handleSave = async (status: "brouillon" | "envoyee") => {
@@ -456,6 +619,13 @@ export default function CreateInvoicePage({
     const formattedItems: InvoiceItem[] = items.map((i, idx) => {
       const qty = Number(i.quantity) || 1;
       const up = Math.round(Number(i.unitPrice) || 0);
+      const computed = computeLineTotals({
+        quantity: qty,
+        unitPrice: up,
+        discountPercent: i.discountPercent,
+        reductions: i.reductions,
+      });
+      const firstRemise = computed.reductions.find((r) => r.type === "remise");
       return {
         id: i.id || `it-${Date.now()}-${idx}`,
         description:
@@ -464,14 +634,30 @@ export default function CreateInvoicePage({
         unit: i.unit || "Unité",
         quantity: qty,
         unitPrice: up,
-        totalHT: Math.round(qty * up),
+        discountPercent: firstRemise ? firstRemise.rate : undefined,
+        discountAmount: computed.totalReductionAmount > 0 ? computed.totalReductionAmount : undefined,
+        reductions: computed.reductions.length > 0 ? computed.reductions : undefined,
+        totalHT: computed.lineNetHT,
         currency: i.currency || "FCFA",
       };
     });
 
+    const companyWithTemplate: CompanyProfile = {
+      ...issuerCompany,
+      invoiceTemplateId: selectedTemplateId,
+    };
+
+    const isEditing = Boolean(editingInvoice?.id);
+
+    const resolvedStatus = editingInvoice
+      ? status === "brouillon"
+        ? "brouillon"
+        : editingInvoice.status
+      : status;
+
     const newInvoice: Invoice = {
       id: editingInvoice?.id || `inv-${Date.now()}`,
-      number: invoiceNumber.trim() || generateInvoiceNum(invoiceType),
+      number: invoiceNumber.trim() || generateSequentialInvoiceNumber(existingInvoices, invoiceType, issueDate),
       invoiceType,
       originalInvoiceRef:
         invoiceType === "avoir" ? originalInvoiceRef.trim() || undefined : undefined,
@@ -479,17 +665,11 @@ export default function CreateInvoicePage({
         invoiceType === "avoir" ? avoirReason.trim() || undefined : undefined,
       proformaValidityDays:
         invoiceType === "proforma" ? proformaValidityDays : undefined,
-      company: issuerCompany,
+      company: companyWithTemplate,
       companyName: issuerCompany.name,
       clientName: resolvedClientName,
-      clientContactPerson:
-        clientMode === "existing"
-          ? selectedClient?.contactPerson || undefined
-          : newClientContact.trim() || undefined,
-      clientNif:
-        clientMode === "existing"
-          ? (selectedClient as any)?.nif || undefined
-          : newClientNif.trim() || undefined,
+      clientContactPerson: resolvedClientContact || undefined,
+      clientNif: resolvedClientNif || undefined,
       clientEmail: resolvedClientEmail,
       clientPhone: resolvedClientPhone,
       clientCity: resolvedClientCity,
@@ -497,20 +677,20 @@ export default function CreateInvoicePage({
       object: invoiceObject.trim() || undefined,
       issueDate,
       dueDate,
-      status: editingInvoice
-        ? status === "brouillon"
-          ? "brouillon"
-          : editingInvoice.status
-        : status,
+      status: resolvedStatus,
       poNumber: poNumber.trim() || undefined,
       contractNumber: contractNumber.trim() || undefined,
       vendorNumber: vendorNumber.trim() || undefined,
       ltiNumber: ltiNumber.trim() || undefined,
-      bankAccountRef: bankAccountRef.trim() || undefined,
       subtotalHT: totals.rawSubtotalHT,
-      discountPercent,
+      discountPercent: totals.discountPercent || undefined,
       discountAmount: totals.discountAmount,
+      secondDiscountPercent: totals.secondDiscountPercent,
+      secondDiscountAmount: totals.secondDiscountAmount,
+      netCommercial1: totals.netCommercial1,
+      cascadeDiscounts: totals.cascadeDiscounts.length > 0 ? totals.cascadeDiscounts : undefined,
       netCommercial: totals.netCommercial,
+      transportAmount: totals.transportAmount > 0 ? totals.transportAmount : undefined,
       escomptePercent,
       escompteAmount: totals.escompteAmount,
       netFinancier: totals.netFinancier,
@@ -523,8 +703,8 @@ export default function CreateInvoicePage({
       precompteRate,
       precompteAmount: totals.precompteAmount,
       netToPay: totals.netToPay,
-      paidAmount: editingInvoice?.paidAmount || 0,
-      paymentMethod,
+      paidAmount: resolvedStatus === "payee" ? totals.netToPay : 0,
+      paymentMethod: (paymentMethod || "Au choix") as PaymentMethodType,
       paymentDetail: paymentDetail.trim() || undefined,
       templateId: selectedTemplateId,
       items: formattedItems,
@@ -534,7 +714,8 @@ export default function CreateInvoicePage({
       setIsSaving(true);
       const result = await onSaveInvoice(newInvoice, { navigateTo: "stay" });
       if (result !== false) {
-        setSavedInvoiceModal(newInvoice);
+        clearDraft();
+        setSavedInvoiceModal({ invoice: newInvoice, isEdit: isEditing });
       }
     } finally {
       setIsSaving(false);
@@ -549,17 +730,11 @@ export default function CreateInvoicePage({
     avoirReason: invoiceType === "avoir" ? avoirReason : undefined,
     proformaValidityDays:
       invoiceType === "proforma" ? proformaValidityDays : undefined,
-    company: issuerCompany,
+    company: { ...issuerCompany, invoiceTemplateId: selectedTemplateId },
     companyName: issuerCompany.name,
     clientName: resolvedClientName || "Nom du client",
-    clientContactPerson:
-      clientMode === "existing"
-        ? selectedClient?.contactPerson
-        : newClientContact.trim(),
-    clientNif:
-      clientMode === "existing"
-        ? (selectedClient as any)?.nif
-        : newClientNif.trim(),
+    clientContactPerson: resolvedClientContact || undefined,
+    clientNif: resolvedClientNif || undefined,
     clientEmail: resolvedClientEmail,
     clientPhone: resolvedClientPhone,
     clientCity: resolvedClientCity,
@@ -567,17 +742,21 @@ export default function CreateInvoicePage({
     object: invoiceObject || "Objet de la facture",
     issueDate,
     dueDate,
-    paymentMethod,
+    paymentMethod: (paymentMethod || "Au choix") as PaymentMethodType,
     paymentDetail,
     poNumber,
     contractNumber,
     vendorNumber,
     ltiNumber,
-    bankAccountRef,
     subtotalHT: totals.rawSubtotalHT,
-    discountPercent,
+    discountPercent: totals.discountPercent || undefined,
     discountAmount: totals.discountAmount,
+    secondDiscountPercent: totals.secondDiscountPercent,
+    secondDiscountAmount: totals.secondDiscountAmount,
+    netCommercial1: totals.netCommercial1,
+    cascadeDiscounts: totals.cascadeDiscounts.length > 0 ? totals.cascadeDiscounts : undefined,
     netCommercial: totals.netCommercial,
+    transportAmount: totals.transportAmount > 0 ? totals.transportAmount : undefined,
     escomptePercent,
     escompteAmount: totals.escompteAmount,
     netFinancier: totals.netFinancier,
@@ -590,29 +769,131 @@ export default function CreateInvoicePage({
     precompteRate,
     precompteAmount: totals.precompteAmount,
     netToPay: totals.netToPay,
-    items: items.map((it) => ({
-      id: it.id,
-      description: it.description || "Désignation de la prestation",
-      unit: it.unit || "Unité",
-      quantity: Number(it.quantity) || 1,
-      unitPrice: Math.round(Number(it.unitPrice) || 0),
-      totalHT: Math.round((Number(it.quantity) || 1) * (Number(it.unitPrice) || 0)),
-      currency: it.currency || "FCFA",
-    })),
+    items: items.map((it) => {
+      const qty = Number(it.quantity) || 1;
+      const up = Math.round(Number(it.unitPrice) || 0);
+      const computed = computeLineTotals({
+        quantity: qty,
+        unitPrice: up,
+        discountPercent: it.discountPercent,
+        reductions: it.reductions,
+      });
+      const firstRemise = computed.reductions.find((r) => r.type === "remise");
+      return {
+        id: it.id,
+        description: it.description || "Désignation de la prestation",
+        unit: it.unit || "Unité",
+        quantity: qty,
+        unitPrice: up,
+        discountPercent: firstRemise ? firstRemise.rate : undefined,
+        discountAmount: computed.totalReductionAmount > 0 ? computed.totalReductionAmount : undefined,
+        reductions: computed.reductions.length > 0 ? computed.reductions : undefined,
+        totalHT: computed.lineNetHT,
+        currency: it.currency || "FCFA",
+      };
+    }),
   };
 
   const handlePrint = () => {
     if (mobileTab === "form") {
       setMobileTab("preview");
     }
+    const tplLabels: Record<string, string> = {
+      "tpl-1": "Standard",
+      "tpl-2": "Moderne",
+      "tpl-3": "Entreprise",
+      "tpl-4": "Épuré",
+    };
     setTimeout(() => {
       window.print();
-    }, 150);
+      setActionDialog({
+        icon: "print",
+        title: "Impression prête",
+        badge: `${invoiceNumber} · ${tplLabels[selectedTemplateId] || "Standard"}`,
+        message: `La fenêtre d'impression de la facture ${invoiceNumber} (modèle ${tplLabels[selectedTemplateId] || "Standard"}) a été ouverte au format A4.`,
+      });
+    }, 180);
   };
 
-  const handleDownloadPdf = () => {
-    downloadInvoicePdf(previewInvoiceData as Invoice, issuerCompany);
+  const handleDownloadPdf = async () => {
+    const companyForPdf: CompanyProfile = {
+      ...issuerCompany,
+      invoiceTemplateId: selectedTemplateId,
+    };
+    await downloadInvoicePdf(
+      { ...(previewInvoiceData as Invoice), templateId: selectedTemplateId },
+      companyForPdf
+    );
+    const tplLabels: Record<string, string> = {
+      "tpl-1": "Standard",
+      "tpl-2": "Moderne",
+      "tpl-3": "Entreprise",
+      "tpl-4": "Épuré",
+    };
+    setActionDialog({
+      icon: "download",
+      title: "Facture téléchargée avec succès",
+      badge: `${invoiceNumber} · ${tplLabels[selectedTemplateId] || "Standard"}`,
+      message: `Votre facture PDF (${invoiceNumber}) au modèle « ${tplLabels[selectedTemplateId] || "Standard"} » a été téléchargée avec votre logo et toutes vos informations.`,
+    });
   };
+
+  const handleCancelInvoice = () => {
+    clearDraft();
+    onCancel();
+  };
+
+  // =========================================================================
+  // INVITATION VERS PARAMÈTRES UNIQUEMENT AVANT DE COMMENCER (JAMAIS EN COURS DE FACTURE)
+  // =========================================================================
+  if (
+    !isCompanyConfigured &&
+    !editingInvoice &&
+    !bypassSetupGate &&
+    currentStep === "choose-type" &&
+    onGoToSettings
+  ) {
+    return (
+      <div className="max-w-lg mx-auto py-4 sm:py-10 px-1 animate-fade-in">
+        <div className="bg-white rounded-3xl border border-[#e8e7e2] shadow-[0_12px_36px_-10px_rgba(17,21,34,0.08)] p-6 sm:p-8 text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-[#111522] text-[#ffdc45] flex items-center justify-center text-3xl mx-auto shadow-md">
+            ⚙️
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="font-serif text-xl sm:text-2xl font-medium text-[#111522] tracking-tight">
+              Personnalisez d&apos;abord votre facture
+            </h1>
+            <p className="text-xs sm:text-sm text-[#5f6571] leading-relaxed">
+              Avant de créer votre première facture, configurez les informations de votre entreprise dans les paramètres (nom légal, logo, adresse, téléphone, NIF/RCCM et modèle de facture).
+            </p>
+            <p className="text-xs text-[#697080] leading-relaxed">
+              Une fois enregistrées, toutes vos coordonnées et votre mise en page apparaîtront automatiquement sur vos factures et à l&apos;impression.
+            </p>
+          </div>
+
+          <div className="space-y-2.5 pt-2">
+            <button
+              type="button"
+              onClick={onGoToSettings}
+              className="w-full py-3.5 px-5 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-sm font-extrabold shadow-md shadow-[#ffdc45]/25 transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>⚙️</span>
+              <span>Cliquez ici pour personnaliser ma facture</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBypassSetupGate(true)}
+              className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-[#697080] hover:text-[#111522] hover:bg-[#f8f7f3] transition cursor-pointer"
+            >
+              Continuer vers le formulaire sans configurer
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // =========================================================================
   // ÉTAPE 1 : DISPOSITION VERTICALE DES 3 TYPES DE FACTURES (1 CLIC DIRECT)
@@ -667,7 +948,7 @@ export default function CreateInvoicePage({
           </div>
           <button
             type="button"
-            onClick={onCancel}
+            onClick={handleCancelInvoice}
             className="px-4 py-2 rounded-xl border border-[#e4e2d9] bg-white hover:bg-[#f2f0e8] text-[#111522] text-xs font-bold transition active:scale-95 shrink-0 cursor-pointer"
           >
             {t.cancel || "Annuler"}
@@ -766,6 +1047,49 @@ export default function CreateInvoicePage({
         >
           {t.cancel || "Annuler"}
         </button>
+      </div>
+
+      {/* Bandeau compact confirmant l'émetteur synchronisé depuis Paramètres */}
+      <div className="bg-white px-4 py-3 rounded-2xl border border-[#e8e7e2] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs no-print">
+        <div className="flex items-center gap-3 min-w-0">
+          {issuerCompany.logoUrl ? (
+            <div className="w-9 h-9 rounded-lg border border-[#e8e7e2] bg-[#f8f7f3] p-1 flex items-center justify-center shrink-0 overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={issuerCompany.logoUrl} alt={issuerCompany.name} className="max-h-full max-w-full object-contain" />
+            </div>
+          ) : (
+            <div
+              className="w-9 h-9 rounded-lg text-white font-mono font-black text-xs flex items-center justify-center shrink-0"
+              style={{ backgroundColor: issuerCompany.invoiceAccentColor || "#111522" }}
+            >
+              {(issuerCompany.shortName || issuerCompany.name || "AM").slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className="font-bold text-[#111522] truncate">
+              {issuerCompany.name}
+            </p>
+            <p className="text-[11px] text-[#697080] truncate">
+              {[
+                issuerCompany.nif ? `NIF ${issuerCompany.nif}` : "",
+                issuerCompany.rccm ? `RCCM ${issuerCompany.rccm}` : "",
+                issuerCompany.phone || "",
+                issuerCompany.city || "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Coordonnées issues de vos paramètres"}
+            </p>
+          </div>
+        </div>
+        {onGoToSettings && (
+          <button
+            type="button"
+            onClick={onGoToSettings}
+            className="text-[11px] font-bold text-[#111522] bg-[#f8f7f3] hover:bg-[#f2f0e8] border border-[#e4e2d9] px-3 py-1.5 rounded-xl transition active:scale-95 self-start sm:self-auto shrink-0 cursor-pointer"
+          >
+            ⚙️ Modifier mes infos
+          </button>
+        )}
       </div>
 
       {/* Message d'erreur de validation éventuel */}
@@ -886,193 +1210,63 @@ export default function CreateInvoicePage({
             </div>
           )}
 
-          {/* CARTE 1 : CLIENT DESTINATAIRE */}
-          <div className="bg-white p-5 sm:p-7 rounded-3xl border border-[#e8e7e2] shadow-[0_6px_24px_-6px_rgba(17,21,34,0.04)] space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="font-serif text-lg font-medium text-[#111522]">
-                  Client destinataire
-                </h2>
-                <p className="text-xs text-[#697080] mt-0.5">
-                  Sélectionnez un client enregistré ou saisissez un nouveau client.
-                </p>
-              </div>
-
-              {clients.length > 0 && (
-                <div className="inline-flex bg-[#f2f0e8] border border-[#e8e7e2] p-1 rounded-xl self-start">
-                  <button
-                    type="button"
-                    onClick={() => setClientMode("existing")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition active:scale-95 ${
-                      clientMode === "existing"
-                        ? "bg-[#111522] text-[#ffdc45] shadow-sm"
-                        : "text-[#5f6571] hover:text-[#111522]"
-                    }`}
-                  >
-                    Annuaire ({clients.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setClientMode("new")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition active:scale-95 ${
-                      clientMode === "new"
-                        ? "bg-[#111522] text-[#ffdc45] shadow-sm"
-                        : "text-[#5f6571] hover:text-[#111522]"
-                    }`}
-                  >
-                    + Nouveau client
-                  </button>
-                </div>
+          {/* CARTE 1 : CLIENT DESTINATAIRE (1 SEUL CHAMP SIMPLE DE SÉLECTION) */}
+          <div className="bg-white p-5 sm:p-6 rounded-3xl border border-[#e8e7e2] shadow-[0_6px_24px_-6px_rgba(17,21,34,0.04)] space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="invoice-client-select"
+                className="font-serif text-lg font-medium text-[#111522]"
+              >
+                Client destinataire
+              </label>
+              {onGoToClients && (
+                <button
+                  type="button"
+                  onClick={onGoToClients}
+                  className="text-xs font-semibold text-slate-600 hover:text-[#111522] underline underline-offset-2 transition cursor-pointer shrink-0"
+                >
+                  + Gérer mes clients
+                </button>
               )}
             </div>
 
-            {clientMode === "existing" && clients.length > 0 ? (
-              <div className="space-y-3">
-                <select
-                  value={selectedClientId}
-                  onChange={(e) => setSelectedClientId(e.target.value)}
-                  className="w-full px-4 py-3 bg-[#f8f7f3] border border-[#e4e2d9] rounded-2xl text-sm font-semibold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
-                >
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                      {c.contactPerson ? ` (${c.contactPerson})` : ""}
-                      {c.city ? ` — ${c.city}` : ""}
-                    </option>
-                  ))}
-                </select>
-
-                {selectedClient && (
-                  <div className="px-4 py-3 rounded-2xl bg-[#f8f7f3] border border-[#e8e7e2] flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#5f6571]">
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-[#697080] block">Raison sociale / Client</span>
-                      <strong className="text-[#111522]">{selectedClient.name}</strong>
-                    </div>
-                    {selectedClient.contactPerson && (
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-[#697080] block">Interlocuteur</span>
-                        <strong className="text-[#111522]">{selectedClient.contactPerson}</strong>
-                      </div>
-                    )}
-                    {(selectedClient as any)?.nif && (
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-[#697080] block">NIF Client</span>
-                        <span className="font-mono font-bold text-[#111522]">{(selectedClient as any).nif}</span>
-                      </div>
-                    )}
-                    {selectedClient.phone && (
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-[#697080] block">Téléphone</span>
-                        <span className="font-mono text-[#111522]">{selectedClient.phone}</span>
-                      </div>
-                    )}
-                    {selectedClient.email && (
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-[#697080] block">Email</span>
-                        <span>{selectedClient.email}</span>
-                      </div>
-                    )}
-                    {(selectedClient.city || selectedClient.address) && (
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-[#697080] block">Ville & Adresse</span>
-                        <span>{[selectedClient.address, selectedClient.city].filter(Boolean).join(", ")}</span>
-                      </div>
-                    )}
-                  </div>
+            {clients.length > 0 || isEditingFallbackClient ? (
+              <select
+                id="invoice-client-select"
+                value={selectedClientId}
+                onChange={(e) => setSelectedClientId(e.target.value)}
+                className="w-full px-4 py-3 min-h-[46px] bg-[#f8f7f3] border border-[#e4e2d9] rounded-2xl text-base sm:text-sm font-semibold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition cursor-pointer"
+              >
+                <option value="" disabled>
+                  — Sélectionner un client —
+                </option>
+                {isEditingFallbackClient && editingInvoice && (
+                  <option value={EDITING_CLIENT_ID}>
+                    {editingInvoice.clientName}
+                    {editingInvoice.clientCity ? ` — ${editingInvoice.clientCity}` : ""}
+                  </option>
                 )}
-              </div>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.city ? ` — ${c.city}` : ""}
+                  </option>
+                ))}
+              </select>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                    Raison sociale / Entreprise du client *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex : Société Sahel Énergie SARL"
-                    value={newClientName}
-                    onChange={(e) => setNewClientName(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm font-semibold text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                    Nom de l&apos;interlocuteur / Responsable client
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex : M. Amadou Moussa"
-                    value={newClientContact}
-                    onChange={(e) => setNewClientContact(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                    Téléphone / WhatsApp
-                  </label>
-                  <input
-                    type="tel"
-                    placeholder="Ex : +227 90 00 00 00"
-                    value={newClientPhone}
-                    onChange={(e) => setNewClientPhone(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm font-mono text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                    NIF Client (Optionnel)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex : 54291/R"
-                    value={newClientNif}
-                    onChange={(e) => setNewClientNif(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm font-mono text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    placeholder="contact@client.com"
-                    value={newClientEmail}
-                    onChange={(e) => setNewClientEmail(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                    Ville
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex : Niamey, Diffa, Agadez..."
-                    value={newClientCity}
-                    onChange={(e) => setNewClientCity(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                    Adresse physique
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Quartier, rue, porte ou boîte postale"
-                    value={newClientAddress}
-                    onChange={(e) => setNewClientAddress(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
-                  />
-                </div>
+              <div className="p-4 rounded-2xl bg-[#f8f7f3] border border-[#e8e7e2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs sm:text-sm text-[#5f6571]">
+                  Aucun client enregistré. Créez d&apos;abord votre client dans la page Clients.
+                </p>
+                {onGoToClients && (
+                  <button
+                    type="button"
+                    onClick={onGoToClients}
+                    className="px-4 py-2.5 rounded-xl bg-[#181B2C] hover:bg-[#0F1220] text-white text-xs font-semibold transition active:scale-[0.98] shrink-0 cursor-pointer"
+                  >
+                    Ajouter un client
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1101,12 +1295,16 @@ export default function CreateInvoicePage({
                   Mode de paiement
                 </label>
                 <select
-                  value={paymentMethod}
+                  value={paymentMethod || "Au choix"}
                   onChange={(e) => setPaymentMethod(e.target.value as PaymentMethodType)}
-                  className="w-full px-4 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm font-semibold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
+                  className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm font-semibold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition cursor-pointer"
                 >
+                  <option value="Au choix">Au choix du client</option>
                   <option value="Mobile Money">Mobile Money (Airtel, Moov, MyNita, Amanata)</option>
-                  <option value="Carte Bancaire">Carte Bancaire (Visa, Mastercard, GIM-UEMOA)</option>
+                  <option value="Espèces (Cash / Liquidités)">Espèces</option>
+                  <option value="Virement bancaire">Virement bancaire</option>
+                  <option value="Chèque">Chèque</option>
+                  <option value="Carte Bancaire">Carte Bancaire</option>
                   <option value="Carte de Crédit">Carte de Crédit</option>
                 </select>
               </div>
@@ -1180,9 +1378,13 @@ export default function CreateInvoicePage({
 
             <div className="space-y-4">
               {items.map((item, index) => {
-                const lineTotal = Math.round(
-                  (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)
-                );
+                const lineCalc = computeLineTotals({
+                  quantity: item.quantity,
+                  unitPrice: item.unitPrice,
+                  discountPercent: item.discountPercent,
+                  reductions: item.reductions,
+                });
+                const rawReds = Array.isArray(item.reductions) ? item.reductions : [];
                 return (
                   <div
                     key={item.id}
@@ -1196,7 +1398,7 @@ export default function CreateInvoicePage({
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(item.id)}
-                          className="text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1"
+                          className="text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
                         >
                           <IconTrash className="w-3.5 h-3.5" />
                           <span>Retirer</span>
@@ -1216,11 +1418,11 @@ export default function CreateInvoicePage({
                             handleUpdateItem(item.id, "description", e.target.value)
                           }
                           placeholder="Description du produit ou de la prestation"
-                          className="w-full px-3.5 py-2.5 bg-white border border-[#e4e2d9] rounded-xl text-sm text-[#111522] placeholder-[#808392] focus:outline-none focus:border-[#111522] transition"
+                          className="w-full px-3.5 py-2.5 bg-white border border-[#e4e2d9] rounded-xl text-base sm:text-sm text-[#111522] placeholder-[#808392] focus:outline-none focus:border-[#111522] transition"
                         />
                       </div>
 
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid grid-cols-3 gap-2.5">
                         <div>
                           <label className="block text-[11px] font-semibold text-[#5f6571] mb-1">
                             Unité
@@ -1231,8 +1433,8 @@ export default function CreateInvoicePage({
                             onChange={(e) =>
                               handleUpdateItem(item.id, "unit", e.target.value)
                             }
-                            placeholder="Unité, Jour, Forfait..."
-                            className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl text-xs sm:text-sm font-medium text-[#111522] focus:outline-none focus:border-[#111522] transition"
+                            placeholder="Unité..."
+                            className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl text-sm font-medium text-[#111522] focus:outline-none focus:border-[#111522] transition"
                           />
                         </div>
 
@@ -1248,13 +1450,13 @@ export default function CreateInvoicePage({
                             onChange={(e) =>
                               handleUpdateItem(item.id, "quantity", e.target.value)
                             }
-                            className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl text-xs sm:text-sm font-mono font-bold text-[#111522] focus:outline-none focus:border-[#111522] transition"
+                            className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl text-sm font-mono font-bold text-[#111522] focus:outline-none focus:border-[#111522] transition"
                           />
                         </div>
 
                         <div>
                           <label className="block text-[11px] font-semibold text-[#5f6571] mb-1">
-                            Prix Unitaire (FCFA)
+                            P.U. (FCFA)
                           </label>
                           <input
                             type="number"
@@ -1265,16 +1467,123 @@ export default function CreateInvoicePage({
                             onChange={(e) =>
                               handleUpdateItem(item.id, "unitPrice", e.target.value)
                             }
-                            className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl text-xs sm:text-sm font-mono font-bold text-[#111522] focus:outline-none focus:border-[#111522] transition"
+                            className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl text-sm font-mono font-bold text-[#111522] focus:outline-none focus:border-[#111522] transition"
                           />
                         </div>
                       </div>
+
+                      {/* Réductions propres à cette ligne (Remise commerciale et/ou Escompte financier en cascade) */}
+                      <div className="pt-1 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[#5f6571]">
+                            Réductions sur cette ligne (en cascade)
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleAddLineReduction(item.id, "remise")}
+                              className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#111522] hover:text-white border border-[#dcdbd4] text-[#111522] text-[11px] font-bold transition active:scale-95 cursor-pointer"
+                            >
+                              + Remise
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleAddLineReduction(item.id, "escompte")}
+                              className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#111522] hover:text-white border border-[#dcdbd4] text-[#111522] text-[11px] font-bold transition active:scale-95 cursor-pointer"
+                            >
+                              + Escompte
+                            </button>
+                          </div>
+                        </div>
+
+                        {rawReds.length > 0 && (
+                          <div className="space-y-2 bg-white p-3 rounded-xl border border-[#e4e2d9]">
+                            {rawReds.map((red, rIdx) => {
+                              const computedStep = lineCalc.reductions[rIdx];
+                              return (
+                                <div key={red.id || rIdx} className="space-y-1">
+                                  <div className="flex items-center gap-2">
+                                    <select
+                                      value={red.type}
+                                      onChange={(e) =>
+                                        handleUpdateLineReduction(
+                                          item.id,
+                                          rIdx,
+                                          "type",
+                                          e.target.value
+                                        )
+                                      }
+                                      className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-lg text-xs font-semibold text-[#111522] focus:outline-none focus:border-[#111522] cursor-pointer"
+                                    >
+                                      <option value="remise">Remise commerciale</option>
+                                      <option value="escompte">Escompte financier</option>
+                                    </select>
+                                    <div className="relative w-24 shrink-0">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        step="0.5"
+                                        value={red.rate || ""}
+                                        placeholder="0"
+                                        onChange={(e) =>
+                                          handleUpdateLineReduction(
+                                            item.id,
+                                            rIdx,
+                                            "rate",
+                                            e.target.value
+                                          )
+                                        }
+                                        className="w-full pl-2.5 pr-6 py-1.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-lg text-xs font-mono font-bold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522]"
+                                      />
+                                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-mono text-[#697080]">
+                                        %
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveLineReduction(item.id, rIdx)}
+                                      className="w-7 h-7 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                                      title="Retirer cette réduction"
+                                    >
+                                      ✕
+                                    </button>
+                                  </div>
+                                  {computedStep && computedStep.amount > 0 && (
+                                    <div className="flex items-center justify-between text-[11px] px-1 text-[#5f6571]">
+                                      <span>
+                                        {computedStep.type === "escompte"
+                                          ? `Escompte (${computedStep.rate}%) : -${formatFCFA(computedStep.amount)}`
+                                          : `Remise (${computedStep.rate}%) : -${formatFCFA(computedStep.amount)}`}
+                                      </span>
+                                      <span className="font-mono font-bold text-[#111522]">
+                                        {computedStep.type === "escompte"
+                                          ? "Net fin. "
+                                          : "Net ccial "}
+                                        {formatFCFA(computedStep.netAfter)}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2.5 border-t border-[#e4e2d9] text-xs">
-                      <span className="text-[#697080]">Montant HT de la ligne</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#e4e2d9] text-xs">
+                      <span className="text-[#697080]">
+                        {lineCalc.totalReductionAmount > 0 ? (
+                          <span>
+                            Brut <span className="font-mono">{formatFCFA(lineCalc.lineBrut)}</span> → Net HT ligne
+                          </span>
+                        ) : (
+                          "Montant HT de la ligne"
+                        )}
+                      </span>
                       <span className="font-mono font-extrabold text-[#111522] text-sm">
-                        {formatFCFA(lineTotal)}
+                        {formatFCFA(lineCalc.lineNetHT)}
                       </span>
                     </div>
                   </div>
@@ -1292,7 +1601,7 @@ export default function CreateInvoicePage({
                 onClick={() => setShowAdvancedDeductions(!showAdvancedDeductions)}
                 className="w-full py-2 px-3 rounded-2xl bg-[#f8f7f3] hover:bg-[#f2f0e8] border border-[#e4e2d9] text-xs font-bold text-[#111522] flex items-center justify-between transition cursor-pointer"
               >
-                <span>Remise, Escompte, Acompte & Précompte ISB (Optionnel)</span>
+                <span>Remise, Transport, Escompte, Avance & Précompte (Optionnel)</span>
                 <span className="font-mono text-[#5f6571] text-sm">
                   {showAdvancedDeductions ? "−" : "+"}
                 </span>
@@ -1300,18 +1609,77 @@ export default function CreateInvoicePage({
 
               {showAdvancedDeductions && (
                 <div className="p-4 rounded-2xl bg-[#f8f7f3] border border-[#e8e7e2] grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs animate-fade-in">
+                  {/* Remises commerciales en CASCADE (jamais additionnées) */}
+                  <div className="sm:col-span-2 space-y-2.5 p-3 rounded-xl bg-white border border-[#e4e2d9]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-[#111522] block">
+                          Remises commerciales en cascade (%)
+                        </span>
+                        <span className="text-[10.5px] text-[#697080]">
+                          Calculées successivement par cascade (jamais additionnées).
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCascadeDiscountRates((prev) => [...prev, 0])}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#111522] hover:bg-[#191f30] text-[#ffdc45] text-[11px] font-bold transition active:scale-95 cursor-pointer"
+                      >
+                        + Ajouter remise en cascade
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {cascadeDiscountRates.map((rateVal, idx) => (
+                        <div key={idx} className="flex items-end gap-1.5">
+                          <div className="flex-1">
+                            <label className="block text-[11px] font-semibold text-[#5f6571] mb-1">
+                              {idx === 0
+                                ? "1ère Remise commerciale (%)"
+                                : `${idx + 1}ème Remise en cascade (%)`}
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="0.5"
+                              value={rateVal || ""}
+                              placeholder="0"
+                              onChange={(e) => {
+                                const nextVal = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                                setCascadeDiscountRates((prev) =>
+                                  prev.map((v, i) => (i === idx ? nextVal : v))
+                                );
+                              }}
+                              className="w-full px-3 py-2 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl font-mono font-bold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522]"
+                            />
+                          </div>
+                          {cascadeDiscountRates.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCascadeDiscountRates((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="px-2.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold text-xs cursor-pointer"
+                              title="Supprimer cette remise"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      Remise commerciale (%)
+                      Transport / Frais de port HT (FCFA)
                     </label>
                     <input
                       type="number"
                       min="0"
-                      max="100"
-                      step="0.5"
-                      value={discountPercent || ""}
+                      step="1000"
+                      value={transportAmount || ""}
                       placeholder="0"
-                      onChange={(e) => setDiscountPercent(Number(e.target.value) || 0)}
+                      onChange={(e) => setTransportAmount(Math.max(0, Math.round(Number(e.target.value) || 0)))}
                       className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl font-mono font-bold text-[#111522] focus:outline-none focus:border-[#111522]"
                     />
                   </div>
@@ -1359,7 +1727,7 @@ export default function CreateInvoicePage({
                       className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl font-mono font-bold text-[#111522] focus:outline-none focus:border-[#111522]"
                     />
                   </div>
-                  <div className="sm:col-span-2">
+                  <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
                       Consignation d&apos;emballages (FCFA)
                     </label>
@@ -1374,74 +1742,102 @@ export default function CreateInvoicePage({
                     />
                   </div>
 
-                  {/* Récapitulatif dynamique du décompte en cascade SYSCOHADA */}
-                  {(discountPercent > 0 || escomptePercent > 0 || advanceAmount > 0 || precompteRate > 0) && (
+                  {/* Récapitulatif dynamique du décompte OHADA (ordre exact) */}
+                  {(totals.cascadeDiscounts.length > 0 || transportAmount > 0 || escomptePercent > 0 || advanceAmount > 0 || precompteRate > 0) && (
                     <div className="sm:col-span-2 p-3.5 bg-[#111522] text-white border border-white/10 rounded-2xl space-y-1.5 text-xs">
                       <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
-                        <span className="font-extrabold text-white flex items-center gap-1.5">
-                          <span>📐</span>
-                          <span>Décompte en cascade (Norme SYSCOHADA)</span>
+                        <span className="font-extrabold text-white">
+                          Décompte facture (Norme SYSCOHADA)
                         </span>
                         <span className="text-[10px] font-bold text-[#111522] bg-[#ffdc45] px-2 py-0.5 rounded-full">
-                          Niger / UEMOA
+                          OHADA
                         </span>
                       </div>
                       <div className="flex justify-between text-[#c4c7d1]">
-                        <span>Total Brut HT :</span>
+                        <span>Brut HT :</span>
                         <span className="font-mono font-bold text-white">{formatFCFA(totals.rawSubtotalHT)}</span>
                       </div>
-                      {totals.discountAmount > 0 && (
-                        <>
-                          <div className="flex justify-between text-rose-300">
-                            <span>Remise ({totals.discountPercent}%) :</span>
-                            <span className="font-mono font-bold">-{formatFCFA(totals.discountAmount)}</span>
-                          </div>
-                          <div className="flex justify-between py-0.5 px-2 bg-[#141a2b] rounded text-[#ffdc45] font-extrabold border border-white/10">
-                            <span>➔ Net Commercial :</span>
-                            <span className="font-mono">{formatFCFA(totals.netCommercial)}</span>
-                          </div>
-                        </>
+                      {totals.cascadeDiscounts.map((step, idx) => {
+                        const isLast = idx === totals.cascadeDiscounts.length - 1;
+                        return (
+                          <React.Fragment key={`ded-step-${idx}`}>
+                            <div className="flex justify-between text-rose-300">
+                              <span>
+                                {totals.cascadeDiscounts.length === 1
+                                  ? `Remise (${step.rate}%) :`
+                                  : idx === 0
+                                  ? `1ère Remise (${step.rate}%) :`
+                                  : `${idx + 1}ème Remise (${step.rate}%) :`}
+                              </span>
+                              <span className="font-mono font-bold">- {formatFCFA(step.amount)}</span>
+                            </div>
+                            <div
+                              className={`flex justify-between py-0.5 px-2 rounded border border-white/10 ${
+                                isLast
+                                  ? "bg-[#141a2b] text-[#ffdc45] font-extrabold"
+                                  : "bg-white/5 text-[#e5e6ea] font-semibold"
+                              }`}
+                            >
+                              <span>
+                                {totals.cascadeDiscounts.length === 1 || isLast
+                                  ? "Net commercial :"
+                                  : `${idx + 1}er Net commercial :`}
+                              </span>
+                              <span className="font-mono">{formatFCFA(step.netAfter)}</span>
+                            </div>
+                          </React.Fragment>
+                        );
+                      })}
+                      {totals.transportAmount > 0 && (
+                        <div className="flex justify-between text-emerald-300">
+                          <span>Transport (port HT) :</span>
+                          <span className="font-mono font-bold">+ {formatFCFA(totals.transportAmount)}</span>
+                        </div>
                       )}
                       {totals.escompteAmount > 0 && (
                         <>
                           <div className="flex justify-between text-rose-300">
                             <span>Escompte ({totals.escomptePercent}%) :</span>
-                            <span className="font-mono font-bold">-{formatFCFA(totals.escompteAmount)}</span>
+                            <span className="font-mono font-bold">- {formatFCFA(totals.escompteAmount)}</span>
                           </div>
                           <div className="flex justify-between py-0.5 px-2 bg-[#141a2b] rounded text-[#c9d4ff] font-extrabold border border-white/10">
-                            <span>➔ Net Financier :</span>
+                            <span>Net financier :</span>
                             <span className="font-mono">{formatFCFA(totals.netFinancier)}</span>
                           </div>
                         </>
                       )}
                       {totals.advanceAmount > 0 && (
                         <div className="flex justify-between text-[#c9d4ff]">
-                          <span>Avance déduite :</span>
-                          <span className="font-mono font-bold">-{formatFCFA(totals.advanceAmount)}</span>
+                          <span>Avance :</span>
+                          <span className="font-mono font-bold">- {formatFCFA(totals.advanceAmount)}</span>
                         </div>
                       )}
-                      {(totals.discountAmount > 0 || totals.escompteAmount > 0 || totals.advanceAmount > 0) && (
-                        <div className="flex justify-between text-white font-bold border-t border-white/10 pt-1">
-                          <span>Montant HT imposable :</span>
-                          <span className="font-mono">{formatFCFA(totals.subtotalHT)}</span>
-                        </div>
-                      )}
+                      <div className="flex justify-between text-white font-bold border-t border-white/10 pt-1">
+                        <span>Montant HT :</span>
+                        <span className="font-mono">{formatFCFA(totals.subtotalHT)}</span>
+                      </div>
                       <div className="flex justify-between text-[#c4c7d1]">
                         <span>TVA ({taxRate}%) :</span>
-                        <span className="font-mono font-bold text-white">{formatFCFA(totals.taxAmount)}</span>
+                        <span className="font-mono font-bold text-white">+ {formatFCFA(totals.taxAmount)}</span>
                       </div>
                       <div className="flex justify-between py-0.5 px-2 bg-[#141a2b] rounded text-white font-black border border-white/10">
-                        <span>Total TTC :</span>
+                        <span>Montant TTC :</span>
                         <span className="font-mono">{formatFCFA(totals.totalTTC)}</span>
                       </div>
                       {totals.precompteAmount > 0 && (
                         <div className="flex justify-between text-[#ffdc45]">
                           <span>Précompte ({totals.precompteRate}%) :</span>
-                          <span className="font-mono font-bold">-{formatFCFA(totals.precompteAmount)}</span>
+                          <span className="font-mono font-bold">- {formatFCFA(totals.precompteAmount)}</span>
+                        </div>
+                      )}
+                      {totals.consignationAmount > 0 && (
+                        <div className="flex justify-between text-emerald-300">
+                          <span>Consignation :</span>
+                          <span className="font-mono font-bold">+ {formatFCFA(totals.consignationAmount)}</span>
                         </div>
                       )}
                       <div className="flex justify-between text-white font-black pt-1.5 border-t border-white/15 text-sm">
-                        <span>Net à payer estimé :</span>
+                        <span>Net à payer :</span>
                         <span className="font-mono text-[#ffdc45]">{formatFCFA(totals.netToPay)}</span>
                       </div>
                     </div>
@@ -1513,18 +1909,6 @@ export default function CreateInvoicePage({
                       className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl font-mono text-[#111522] focus:outline-none focus:border-[#111522]"
                     />
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold text-[#5f6571] mb-1">
-                      Coordonnées de paiement affichées (Mobile Money / RIB)
-                    </label>
-                    <input
-                      type="text"
-                      value={bankAccountRef}
-                      onChange={(e) => setBankAccountRef(e.target.value)}
-                      placeholder="Ex : Airtel Money +227 ... ou RIB bancaire"
-                      className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl font-mono text-[#111522] focus:outline-none focus:border-[#111522]"
-                    />
-                  </div>
                 </div>
               )}
             </div>
@@ -1581,51 +1965,92 @@ export default function CreateInvoicePage({
               })}
             </div>
 
-            {/* Décomposition financière en direct */}
+            {/* Décompte financier en direct (ordre comptable OHADA pur, sans mélange de remise de ligne) */}
             <div className="p-4 rounded-2xl bg-[#f8f7f3] border border-[#e8e7e2] space-y-2 text-xs">
               <div className="flex justify-between text-[#5f6571]">
-                <span>Sous-total HT</span>
+                <span>Brut HT</span>
                 <span className="font-mono font-bold text-[#111522]">
                   {formatFCFA(totals.rawSubtotalHT)}
                 </span>
               </div>
 
-              {totals.discountAmount > 0 && (
-                <div className="flex justify-between text-rose-600">
-                  <span>Remise ({discountPercent}%)</span>
+              {totals.cascadeDiscounts.map((step, idx) => {
+                const isLast = idx === totals.cascadeDiscounts.length - 1;
+                return (
+                  <React.Fragment key={`sum-step-${idx}`}>
+                    <div className="flex justify-between text-rose-600">
+                      <span>
+                        {totals.cascadeDiscounts.length === 1
+                          ? `Remise (${step.rate}%)`
+                          : idx === 0
+                          ? `1ère Remise (${step.rate}%)`
+                          : `${idx + 1}ème Remise (${step.rate}%)`}
+                      </span>
+                      <span className="font-mono font-bold">
+                        - {formatFCFA(step.amount)}
+                      </span>
+                    </div>
+                    <div className={`flex justify-between ${isLast ? "text-[#111522] font-bold" : "text-[#5f6571] font-semibold"}`}>
+                      <span>
+                        {totals.cascadeDiscounts.length === 1 || isLast
+                          ? "Net commercial"
+                          : `${idx + 1}er Net commercial`}
+                      </span>
+                      <span className="font-mono">{formatFCFA(step.netAfter)}</span>
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+
+              {totals.transportAmount > 0 && (
+                <div className="flex justify-between text-[#111522]">
+                  <span>Transport</span>
                   <span className="font-mono font-bold">
-                    - {formatFCFA(totals.discountAmount)}
+                    + {formatFCFA(totals.transportAmount)}
                   </span>
                 </div>
               )}
 
               {totals.escompteAmount > 0 && (
-                <div className="flex justify-between text-rose-600">
-                  <span>Escompte ({escomptePercent}%)</span>
-                  <span className="font-mono font-bold">
-                    - {formatFCFA(totals.escompteAmount)}
-                  </span>
-                </div>
+                <>
+                  <div className="flex justify-between text-rose-600">
+                    <span>Escompte ({escomptePercent}%)</span>
+                    <span className="font-mono font-bold">
+                      - {formatFCFA(totals.escompteAmount)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#111522] font-bold">
+                    <span>Net financier</span>
+                    <span className="font-mono">{formatFCFA(totals.netFinancier)}</span>
+                  </div>
+                </>
               )}
 
               {totals.advanceAmount > 0 && (
                 <div className="flex justify-between text-amber-700">
-                  <span>Acompte déduit</span>
+                  <span>Avance</span>
                   <span className="font-mono font-bold">
                     - {formatFCFA(totals.advanceAmount)}
                   </span>
                 </div>
               )}
 
+              {(totals.discountAmount > 0 || totals.transportAmount > 0 || totals.escompteAmount > 0 || totals.advanceAmount > 0) && (
+                <div className="flex justify-between text-[#111522] font-bold pt-1 border-t border-[#e8e7e2]">
+                  <span>Montant HT</span>
+                  <span className="font-mono">{formatFCFA(totals.subtotalHT)}</span>
+                </div>
+              )}
+
               <div className="flex justify-between text-[#5f6571]">
                 <span>TVA ({taxRate}%)</span>
                 <span className="font-mono font-bold text-[#111522]">
-                  {formatFCFA(totals.taxAmount)}
+                  + {formatFCFA(totals.taxAmount)}
                 </span>
               </div>
 
               <div className="flex justify-between text-[#111522] font-bold pt-1.5 border-t border-[#e8e7e2]">
-                <span>Total TTC</span>
+                <span>Montant TTC</span>
                 <span className="font-mono">{formatFCFA(totals.totalTTC)}</span>
               </div>
 
@@ -1634,6 +2059,15 @@ export default function CreateInvoicePage({
                   <span>Précompte ({precompteRate}%)</span>
                   <span className="font-mono font-bold">
                     - {formatFCFA(totals.precompteAmount)}
+                  </span>
+                </div>
+              )}
+
+              {totals.consignationAmount > 0 && (
+                <div className="flex justify-between text-[#111522]">
+                  <span>Consignation</span>
+                  <span className="font-mono font-bold">
+                    + {formatFCFA(totals.consignationAmount)}
                   </span>
                 </div>
               )}
@@ -1657,7 +2091,7 @@ export default function CreateInvoicePage({
           <div className="bg-white p-5 sm:p-6 rounded-3xl border border-[#e8e7e2] shadow-[0_6px_24px_-6px_rgba(17,21,34,0.04)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <button
               type="button"
-              onClick={onCancel}
+              onClick={handleCancelInvoice}
               className="px-4 py-3 rounded-xl border border-[#e4e2d9] bg-white hover:bg-[#f2f0e8] text-[#111522] text-xs font-bold transition active:scale-95 text-center cursor-pointer"
             >
               {t.cancel || "Annuler"}
@@ -1681,7 +2115,11 @@ export default function CreateInvoicePage({
               >
                 <IconCheck className="w-4 h-4 text-[#111522]" />
                 <span>
-                  {isSaving ? "Enregistrement en cours..." : "Enregistrer la facture"}
+                  {isSaving
+                    ? "Enregistrement..."
+                    : editingInvoice
+                    ? "Enregistrer les modifications"
+                    : "Enregistrer la facture"}
                 </span>
               </button>
             </div>
@@ -1702,9 +2140,6 @@ export default function CreateInvoicePage({
                 { id: "tpl-2", label: "Moderne" },
                 { id: "tpl-3", label: "Entreprise" },
                 { id: "tpl-4", label: "Épuré" },
-                ...(isCustomModel || issuerCompany.customTemplateFileName
-                  ? [{ id: "custom", label: "Personnalisé" }]
-                  : []),
               ].map((tpl) => (
                 <button
                   key={tpl.id}
@@ -1748,98 +2183,50 @@ export default function CreateInvoicePage({
               invoice={previewInvoiceData}
               company={issuerCompany}
               templateId={selectedTemplateId}
+              accentColor={issuerCompany.invoiceAccentColor}
             />
           </div>
         </div>
       </div>
 
       {/* ===================================================================== */}
-      {/* MODALE DE CONFIRMATION APRÈS ENREGISTREMENT : CHOIX PDF OU FACTURES   */}
+      {/* DIALOGUE DE CONFIRMATION ÉPURÉ APRÈS ENREGISTREMENT / MODIFICATION    */}
       {/* ===================================================================== */}
-      {mounted &&
-        savedInvoiceModal &&
-        createPortal(
-          <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 no-print">
-            <div
-              className="fixed inset-0 bg-[#0c111d]/75 backdrop-blur-sm"
-              onClick={() => {
-                setSavedInvoiceModal(null);
-                if (onNavigateToInvoices) onNavigateToInvoices();
-              }}
-            />
-
-            <div className="relative bg-[#f8f7f3] rounded-3xl border border-[#e8e7e2] shadow-2xl w-full max-w-md p-6 sm:p-7 space-y-5 animate-fade-in z-10">
-              <div className="w-14 h-14 rounded-2xl bg-[#d9f0df] border border-[#b9dfc8] text-[#285b35] flex items-center justify-center mx-auto">
-                <IconCheck className="w-7 h-7" />
-              </div>
-
-              <div className="text-center space-y-1.5">
-                <h3 className="font-serif text-xl sm:text-2xl font-medium text-[#111522]">
-                  Facture enregistrée avec succès !
-                </h3>
-                <p className="text-xs sm:text-sm text-[#697080]">
-                  Votre facture{" "}
-                  <strong className="font-mono text-[#111522]">
-                    {savedInvoiceModal.number}
-                  </strong>{" "}
-                  pour <strong className="text-[#111522]">{savedInvoiceModal.clientName}</strong>{" "}
-                  a bien été sauvegardée dans votre compte.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#111522] text-white border border-white/10 flex items-center justify-between">
-                <span className="text-xs font-bold text-[#b9bdc9] uppercase tracking-wider">
-                  Montant Net
-                </span>
-                <span className="text-lg font-black font-mono text-[#ffdc45]">
-                  {formatFCFA(savedInvoiceModal.netToPay || savedInvoiceModal.totalTTC)}
-                </span>
-              </div>
-
-              <div className="space-y-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const inv = savedInvoiceModal;
-                    downloadInvoicePdf(inv, issuerCompany);
-                    setSavedInvoiceModal(null);
-                    if (onNavigateToInvoices) onNavigateToInvoices();
-                  }}
-                  className="w-full py-3.5 px-4 rounded-2xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-xs sm:text-sm font-extrabold shadow-lg shadow-[#ffdc45]/25 transition active:scale-95 flex items-center justify-center gap-2.5 cursor-pointer"
-                >
-                  <IconDownload className="w-4 h-4 text-[#111522]" />
-                  <span>Télécharger en PDF et voir mes factures</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSavedInvoiceModal(null);
-                    if (onNavigateToInvoices) onNavigateToInvoices();
-                  }}
-                  className="w-full py-3 px-4 rounded-2xl bg-[#111522] hover:bg-[#191f30] text-white border border-[#111522] text-xs sm:text-sm font-bold transition active:scale-95 cursor-pointer"
-                >
-                  Aller à la liste des factures
-                </button>
-
-                {onNavigateToDetail && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const inv = savedInvoiceModal;
-                      setSavedInvoiceModal(null);
-                      onNavigateToDetail(inv);
-                    }}
-                    className="w-full py-2.5 px-4 rounded-2xl bg-white hover:bg-[#f2f0e8] text-[#5f6571] hover:text-[#111522] border border-[#e4e2d9] text-xs font-semibold transition active:scale-95 cursor-pointer"
-                  >
-                    Ouvrir l&apos;aperçu détaillé
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      <SuccessDialog
+        isOpen={Boolean(savedInvoiceModal)}
+        icon="check"
+        title={t.dialogInvoiceSavedTitle || "Facture enregistrée"}
+        message={
+          savedInvoiceModal
+            ? `${t.dialogInvoiceSavedDesc || "Votre facture a bien été enregistrée."} (${localizeDigits(savedInvoiceModal.invoice.number, lang)} · ${savedInvoiceModal.invoice.clientName})`
+            : ""
+        }
+        badgeText={
+          savedInvoiceModal
+            ? `${t.netToPay || "Net à payer"} : ${formatMoneyLang(savedInvoiceModal.invoice.netToPay ?? savedInvoiceModal.invoice.totalTTC ?? 0, lang)}`
+            : undefined
+        }
+        secondaryLabel={t.downloadPDF || "Télécharger PDF"}
+        onSecondary={() => {
+          if (!savedInvoiceModal) return;
+          const inv = savedInvoiceModal.invoice;
+          void downloadInvoicePdf(inv, {
+            ...issuerCompany,
+            invoiceTemplateId: inv.templateId || selectedTemplateId,
+          });
+          setSavedInvoiceModal(null);
+          if (onNavigateToInvoices) onNavigateToInvoices();
+        }}
+        tertiaryLabel={t.printInvoice || "Imprimer"}
+        onTertiary={() => {
+          setSavedInvoiceModal(null);
+          handlePrint();
+        }}
+        onClose={() => {
+          setSavedInvoiceModal(null);
+          if (onNavigateToInvoices) onNavigateToInvoices();
+        }}
+      />
 
       {/* Modale d'Aperçu A4 */}
       {mounted &&
@@ -1889,6 +2276,7 @@ export default function CreateInvoicePage({
                       invoice={previewInvoiceData}
                       company={issuerCompany}
                       templateId={selectedTemplateId}
+                      accentColor={issuerCompany.invoiceAccentColor}
                       isCompact={false}
                     />
                   </div>
@@ -1898,6 +2286,15 @@ export default function CreateInvoicePage({
           </div>,
           document.body
         )}
+      {/* Dialogue de confirmation Téléchargement / Impression */}
+      <SuccessDialog
+        isOpen={Boolean(actionDialog)}
+        icon={actionDialog?.icon || "check"}
+        title={actionDialog?.title || ""}
+        message={actionDialog?.message || ""}
+        badgeText={actionDialog?.badge}
+        onClose={() => setActionDialog(null)}
+      />
     </div>
   );
 }

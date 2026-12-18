@@ -27,9 +27,14 @@ yarn-error.log*
 
 # local env files (strict protection)
 .env
+.env.local
 .env*.local
 .env.*
 !.env.example
+!.env.staging.example
+
+# Next.js 16 auto-generated agent file
+AGENTS.md
 
 # backup files
 *.bak

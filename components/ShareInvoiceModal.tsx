@@ -172,13 +172,12 @@ export default function ShareInvoiceModal({
             {/* Notification de feedback utilisateur */}
             {feedback && (
               <div
-                className={`p-3 rounded-xl text-xs font-medium flex items-start gap-2.5 animate-fade-in ${
-                  feedback.type === "success"
-                    ? "bg-[#d9f0df] text-[#285b35] border border-[#c5e4cb]"
-                    : feedback.type === "info"
+                className={`p-3 rounded-xl text-xs font-medium flex items-start gap-2.5 animate-fade-in ${feedback.type === "success"
+                  ? "bg-[#d9f0df] text-[#285b35] border border-[#c5e4cb]"
+                  : feedback.type === "info"
                     ? "bg-[#fff0a6] text-[#332900] border border-[#ffe36a]"
                     : "bg-rose-50 text-rose-900 border border-rose-200"
-                }`}
+                  }`}
               >
                 <span className="text-base shrink-0">
                   {feedback.type === "success" ? "✅" : feedback.type === "info" ? "ℹ️" : "⚠️"}

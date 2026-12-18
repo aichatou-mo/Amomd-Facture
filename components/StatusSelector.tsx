@@ -37,39 +37,39 @@ export default function StatusSelector({
     colorText: string;
     dotColor: string;
   }> = [
-    {
-      id: "payee",
-      label: t.statusPaid || "Payée",
-      icon: "✅",
-      colorBg: "bg-[#d9f0df] hover:bg-[#c5e4cb]",
-      colorText: "text-[#285b35]",
-      dotColor: "bg-[#285b35]",
-    },
-    {
-      id: "envoyee",
-      label: t.statusSent || "Envoyée",
-      icon: "📬",
-      colorBg: "bg-[#fff0a6] hover:bg-[#ffe36a]",
-      colorText: "text-[#453700]",
-      dotColor: "bg-[#a18400]",
-    },
-    {
-      id: "en_retard",
-      label: t.statusOverdue || "En retard",
-      icon: "⚠️",
-      colorBg: "bg-rose-50 hover:bg-rose-100",
-      colorText: "text-rose-800",
-      dotColor: "bg-rose-500",
-    },
-    {
-      id: "brouillon",
-      label: t.statusDraft || "Brouillon",
-      icon: "📝",
-      colorBg: "bg-[#edece6] hover:bg-[#e4e2d9]",
-      colorText: "text-[#5f6571]",
-      dotColor: "bg-[#697080]",
-    },
-  ];
+      {
+        id: "payee",
+        label: t.statusPaid || "Payée",
+        icon: "✅",
+        colorBg: "bg-[#d9f0df] hover:bg-[#c5e4cb]",
+        colorText: "text-[#285b35]",
+        dotColor: "bg-[#285b35]",
+      },
+      {
+        id: "envoyee",
+        label: t.statusSent || "Envoyée",
+        icon: "📬",
+        colorBg: "bg-[#fff0a6] hover:bg-[#ffe36a]",
+        colorText: "text-[#453700]",
+        dotColor: "bg-[#a18400]",
+      },
+      {
+        id: "en_retard",
+        label: t.statusOverdue || "En retard",
+        icon: "⚠️",
+        colorBg: "bg-rose-50 hover:bg-rose-100",
+        colorText: "text-rose-800",
+        dotColor: "bg-rose-500",
+      },
+      {
+        id: "brouillon",
+        label: t.statusDraft || "Brouillon",
+        icon: "📝",
+        colorBg: "bg-[#edece6] hover:bg-[#e4e2d9]",
+        colorText: "text-[#5f6571]",
+        dotColor: "bg-[#697080]",
+      },
+    ];
 
   const currentInfo = statuses.find((s) => s.id === currentStatus) || statuses[0];
 
@@ -206,15 +206,14 @@ export default function StatusSelector({
             e.stopPropagation();
             setIsOpen(!isOpen);
           }}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold transition-all duration-150 active:scale-95 border cursor-pointer select-none ${
-            currentStatus === "payee"
-              ? "bg-[#d9f0df] text-[#285b35] border-[#c5e4cb] hover:bg-[#c5e4cb]"
-              : currentStatus === "envoyee"
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold transition-all duration-150 active:scale-95 border cursor-pointer select-none ${currentStatus === "payee"
+            ? "bg-[#d9f0df] text-[#285b35] border-[#c5e4cb] hover:bg-[#c5e4cb]"
+            : currentStatus === "envoyee"
               ? "bg-[#fff0a6] text-[#453700] border-[#ffe36a] hover:bg-[#ffe36a]"
               : currentStatus === "en_retard"
-              ? "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100/80"
-              : "bg-[#edece6] text-[#5f6571] border-[#e4e2d9] hover:bg-[#e4e2d9]"
-          }`}
+                ? "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100/80"
+                : "bg-[#edece6] text-[#5f6571] border-[#e4e2d9] hover:bg-[#e4e2d9]"
+            }`}
           title="Cliquer pour changer de statut"
         >
           <span className={`w-1.5 h-1.5 rounded-full ${currentInfo.dotColor}`} />
@@ -254,11 +253,10 @@ export default function StatusSelector({
                     onUpdateStatus(item.id);
                     setIsOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-all duration-150 active:scale-95 cursor-pointer ${
-                    isSelected
-                      ? "bg-[#111522] text-white shadow-sm ring-1 ring-[#ffdc45]/40"
-                      : `${item.colorBg} ${item.colorText}`
-                  }`}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-all duration-150 active:scale-95 cursor-pointer ${isSelected
+                    ? "bg-[#111522] text-white shadow-sm ring-1 ring-[#ffdc45]/40"
+                    : `${item.colorBg} ${item.colorText}`
+                    }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <span className="text-sm">{item.icon}</span>

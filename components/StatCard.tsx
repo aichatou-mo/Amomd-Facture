@@ -2,7 +2,7 @@
 
 import React from "react";
 import { IconArrowUpRight } from "./Icons";
-import { useTranslation } from "@/lib/i18n";
+import { useTranslation, formatNumberLang, localizeDigits, getCurrencyUnit } from "@/lib/i18n";
 
 interface StatCardProps {
   title: string;
@@ -31,7 +31,8 @@ export default function StatCard({
   isSelected = false,
   onClick,
 }: StatCardProps) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
+  const displayUnit = unit === "FCFA" ? getCurrencyUnit(lang) : unit;
   const typeConfigs = {
     billed: {
       lightBg: "bg-[#dce6ff] text-[#273c75] border-[#c6d1ff]",
@@ -125,7 +126,7 @@ export default function StatCard({
                 isSelected ? "text-[#ffdc45]" : "text-[#374151]"
               }`}
             >
-              {count} {t.invoicesCountSuffix || "factures"}
+              {localizeDigits(count, lang)} {t.invoicesCountSuffix || "factures"}
             </span>
           )}
         </div>
@@ -144,15 +145,15 @@ export default function StatCard({
         <span
           className={`text-base sm:text-xl xl:text-2xl font-black font-mono tracking-tight whitespace-nowrap ${resolvedValueColor}`}
         >
-          {amount.toLocaleString("fr-FR")}
+          {formatNumberLang(amount, lang)}
         </span>
-        {unit && (
+        {displayUnit && (
           <span
             className={`text-[10px] sm:text-xs font-bold uppercase tracking-wider ${
               isSelected ? "text-[#ffdc45]" : "text-[#374151]"
             }`}
           >
-            {unit}
+            {displayUnit}
           </span>
         )}
       </div>
@@ -177,7 +178,7 @@ export default function StatCard({
               }`}
             >
               <span>{isPositive ? "↑" : "↓"}</span>
-              <span>{variation}</span>
+              <span>{localizeDigits(variation, lang)}</span>
             </span>
           )}
           <span

@@ -3,15 +3,36 @@ export type PaymentMethodType =
   | "Mobile Money"
   | "Carte Bancaire"
   | "Carte de Crédit"
-  | "Espèces (Cash / Liquidités)";
+  | "Espèces (Cash / Liquidités)"
+  | "Virement bancaire"
+  | "Chèque"
+  | "Au choix"
+  | (string & {});
 
 export type InvoiceType = "doit" | "avoir" | "proforma";
+
+export interface CascadeDiscountStep {
+  rate: number; // Pourcentage de cette remise (ex: 1, 4)
+  amount: number; // Montant déduit en FCFA sur le net précédent
+  netAfter: number; // Net commercial intermédiaire après cette remise
+}
+
+export interface LineReduction {
+  id?: string;
+  type: "remise" | "escompte"; // Réduction commerciale (Remise) ou financière (Escompte)
+  rate: number; // Pourcentage (%)
+  amount?: number; // Montant calculé en FCFA
+  netAfter?: number; // Net commercial ou net financier après cette réduction
+}
 
 export interface InvoiceItem {
   id: string;
   description: string;
   quantity: number;
   unitPrice: number;
+  discountPercent?: number; // Réduction éventuelle sur la ligne (%) - rétrocompatibilité
+  discountAmount?: number; // Montant réduit sur la ligne (FCFA)
+  reductions?: LineReduction[]; // Réductions commerciales (remises) et financières (escomptes) en cascade propres à cette ligne
   totalHT: number;
   unit?: string; // Unité : MT, KG, ITEM, FORFAIT, VOYAGE, SAC, HEURE...
   currency?: string; // Devise de la ligne : FCFA, USD, EUR...
@@ -49,10 +70,12 @@ export interface Invoice {
   secondDiscountPercent?: number; // 2ème Remise en cascade en % (calculée sur Net Commercial 1)
   secondDiscountAmount?: number; // Montant 2ème Remise en FCFA
   netCommercial1?: number; // 1er Net Commercial si multi-remises
+  cascadeDiscounts?: CascadeDiscountStep[]; // Détail complet des remises commerciales en cascade (1ère, 2ème, 3ème...)
   netCommercial?: number; // Brut - Remise(s)
+  transportAmount?: number; // Frais de transport / port HT ajoutés après le Net Commercial (FCFA)
   escomptePercent?: number; // Escompte de règlement en %
-  escompteAmount?: number; // Montant de l'escompte en FCFA
-  netFinancier?: number; // Net Commercial - Escompte
+  escompteAmount?: number; // Montant de l'escompte en FCFA (calculé sur Net Commercial + Transport)
+  netFinancier?: number; // (Net Commercial + Transport) - Escompte
   advanceAmount?: number; // Acompte / Avance déduite en FCFA
   taxableHT?: number; // Montant HT imposable
   taxRate: number; // Taux TVA (19%, 18%, 0%...)
@@ -110,6 +133,7 @@ export interface CompanyProfile {
   defaultPaymentMethod?: PaymentMethodType; // Mode de paiement par défaut choisi
   defaultPaymentDetail?: string; // Détails du mode de paiement par défaut
   defaultTaxRate?: number; // Taux de TVA par défaut variable choisi par l'utilisateur
+  profileConfigured?: boolean; // Indique si l'utilisateur a personnalisé ses paramètres
   customTemplateFileName?: string; // Nom du gabarit personnalisé importé
   customTemplateMime?: string; // Type MIME du document importé
   customTemplateUrl?: string; // Data URL ou aperçu du gabarit personnalisé

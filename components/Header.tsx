@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useMemo } from "react";
 import { IconMenu, IconSearch, IconBell, IconPlus, IconClose } from "./Icons";
 import { Invoice, Client } from "@/lib/mock-data";
 import { formatFCFA, parseSearchAmount, findInvoiceCombinations, InvoiceAmountCombination } from "@/lib/money";
-import { useTranslation } from "@/lib/i18n";
+import { useTranslation, formatMoneyLang, localizeDigits } from "@/lib/i18n";
 import GlobeLanguageSelector from "./GlobeLanguageSelector";
 
 interface HeaderProps {
@@ -43,50 +43,51 @@ export default function Header({
   onSelectInvoice,
   onSelectClient,
 }: HeaderProps) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const searchRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
-  // Notifications générées dynamiquement depuis les vraies factures de l'utilisateur
+  // Notifications générées dynamiquement depuis les vraies factures de l'utilisateur (100% multilingue)
   const notifications = useMemo<NotificationItem[]>(() => {
     const list: NotificationItem[] = [];
     for (const inv of invoices.slice(0, 12)) {
       if (dismissedIds.includes(inv.id)) continue;
-      const amt = formatFCFA(inv.netToPay || inv.totalTTC || 0);
+      const amt = formatMoneyLang(inv.netToPay ?? inv.totalTTC ?? 0, lang);
+      const num = localizeDigits(inv.number, lang);
       if (inv.status === "en_retard") {
         list.push({
           id: inv.id,
-          title: "Facture en retard",
-          desc: `${inv.number} · ${inv.clientName} (${amt})`,
-          time: inv.dueDate,
+          title: t.notifOverdueTitle || "Facture en retard",
+          desc: `${num} · ${inv.clientName} (${amt})`,
+          time: localizeDigits(inv.dueDate, lang),
           type: "alert",
           invoiceId: inv.id,
         });
       } else if (inv.status === "envoyee") {
         list.push({
           id: inv.id,
-          title: "Facture en attente",
-          desc: `${inv.number} · ${inv.clientName} (${amt})`,
-          time: inv.dueDate,
+          title: t.notifPendingTitle || "Facture en attente",
+          desc: `${num} · ${inv.clientName} (${amt})`,
+          time: localizeDigits(inv.dueDate, lang),
           type: "warning",
           invoiceId: inv.id,
         });
       } else if (inv.status === "payee") {
         list.push({
           id: inv.id,
-          title: "Facture réglée",
-          desc: `${inv.number} · ${inv.clientName} (${amt})`,
-          time: inv.issueDate,
+          title: t.notifPaidTitle || "Facture réglée",
+          desc: `${num} · ${inv.clientName} (${amt})`,
+          time: localizeDigits(inv.issueDate, lang),
           type: "success",
           invoiceId: inv.id,
         });
       }
     }
     return list.slice(0, 6);
-  }, [invoices, dismissedIds]);
+  }, [invoices, dismissedIds, lang, t]);
 
   const alertCount = notifications.filter((n) => n.type === "alert" || n.type === "warning").length;
 
@@ -173,7 +174,7 @@ export default function Header({
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             onClick={onToggleMobile}
-            className="lg:hidden p-1.5 sm:p-2 rounded-xl text-[#111522] hover:bg-[#edece6] transition-colors shrink-0"
+            className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#111522] hover:bg-[#edece6] active:scale-95 transition-all shrink-0"
             aria-label="Ouvrir le menu"
           >
             <IconMenu className="w-5 h-5" />
@@ -233,12 +234,12 @@ export default function Header({
                 </span>
               </div>
 
-              {matchingInvoices.length === 0 && matchingClients.length === 0 && matchingCombinations.length === 0 ? (
+                  {matchingInvoices.length === 0 && matchingClients.length === 0 && matchingCombinations.length === 0 ? (
                 <div className="p-6 text-center text-xs text-[#697080] space-y-1">
                   <p>{t.noResultsFound || "Aucun résultat trouvé."}</p>
                   {parsedTargetAmount && (
                     <p className="text-[11px] text-[#697080]">
-                      Montant recherché : {formatFCFA(parsedTargetAmount)}
+                      {t.targetAmountLabel || "Montant cible :"} {formatMoneyLang(parsedTargetAmount, lang)}
                     </p>
                   )}
                 </div>
@@ -247,30 +248,32 @@ export default function Header({
                   {/* Combinaisons regroupées de factures (Rapprochement intelligent) */}
                   {matchingCombinations.length > 0 && parsedTargetAmount && (
                     <div className="p-3 rounded-2xl bg-[#111522] text-white shadow-xl space-y-2.5 border border-white/10">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <span className="text-[#ffdc45] text-sm">⚡</span>
-                          <span className="text-xs font-black text-white">
-                            Regroupement de factures trouvé
+                          <span className="text-xs font-black text-white truncate">
+                            {t.smartComboFoundTitle || "Regroupement trouvé"}
                           </span>
                         </div>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-[#ffdc45]/20 text-[#ffdc45] border border-[#ffdc45]/30">
-                          = {formatFCFA(parsedTargetAmount)}
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-[#ffdc45]/20 text-[#ffdc45] border border-[#ffdc45]/30 shrink-0">
+                          = {formatMoneyLang(parsedTargetAmount, lang)}
                         </span>
                       </div>
 
                       <p className="text-[11px] text-[#c4c7d1] leading-snug">
                         {matchingInvoices.length === 0
-                          ? `Aucune facture unique ne fait ce montant, mais ces ${matchingCombinations[0].invoices.length} factures cumulées totalisent exactement ${formatFCFA(parsedTargetAmount)} :`
-                          : `Ces factures combinées totalisent également la somme de ${formatFCFA(parsedTargetAmount)} :`}
+                          ? (t.smartComboExactDesc || "Ces factures cumulées font exactement la somme de :")
+                          : (t.smartComboAlsoDesc || "Ces factures combinées totalisent également :")}
                       </p>
 
                       <div className="space-y-2">
                         {matchingCombinations.map((combo, idx) => (
                           <div key={idx} className="p-2 rounded-xl bg-[#191f30] border border-white/10 space-y-1.5">
                             <div className="flex items-center justify-between text-[10px] text-[#c4c7d1] font-bold px-1">
-                              <span className="text-[#ffdc45]">Combinaison {idx + 1} ({combo.invoices.length} factures)</span>
-                              <span className="font-mono text-white font-extrabold">{formatFCFA(combo.total)}</span>
+                              <span className="text-[#ffdc45]">
+                                {t.proposalLabel || "Proposition"} {localizeDigits(idx + 1, lang)} ({localizeDigits(combo.invoices.length, lang)} {t.groupedInvoicesLabel || "factures"})
+                              </span>
+                              <span className="font-mono text-white font-extrabold">{formatMoneyLang(combo.total, lang)}</span>
                             </div>
                             <div className="space-y-1">
                               {combo.invoices.map((inv) => (
@@ -285,14 +288,14 @@ export default function Header({
                                 >
                                   <div className="flex items-center gap-2 truncate min-w-0 pr-2">
                                     <span className="font-mono font-bold text-[#ffdc45] text-xs shrink-0 group-hover:underline">
-                                      {inv.number}
+                                      {localizeDigits(inv.number, lang)}
                                     </span>
                                     <span className="text-[#d0d3dc] truncate text-[11px]">
                                       {inv.clientName}
                                     </span>
                                   </div>
                                   <span className="font-mono font-extrabold text-white text-xs shrink-0 ml-1">
-                                    {formatFCFA(inv.paidAmount || inv.netToPay || inv.totalTTC)}
+                                    {formatMoneyLang(inv.netToPay ?? inv.totalTTC ?? 0, lang)}
                                   </span>
                                 </button>
                               ))}
@@ -330,7 +333,7 @@ export default function Header({
                               </div>
                             </div>
                             <span className="font-mono font-bold text-xs text-[#111522]">
-                              {formatFCFA(inv.netToPay || inv.totalTTC)}
+                              {formatMoneyLang(inv.netToPay ?? inv.totalTTC ?? 0, lang)}
                             </span>
                           </button>
                         ))}
@@ -364,7 +367,7 @@ export default function Header({
                               </div>
                             </div>
                             <span className="text-xs font-mono font-bold text-[#111522]">
-                              {formatFCFA(c.totalBilled)}
+                              {formatMoneyLang(c.totalBilled || 0, lang)}
                             </span>
                           </button>
                         ))}
