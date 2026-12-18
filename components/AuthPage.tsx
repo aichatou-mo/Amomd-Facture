@@ -245,8 +245,34 @@ export default function AuthPage({
 
   return (
     <div className="min-h-screen w-full flex flex-col justify-between overflow-x-hidden font-sans bg-[#F4F7FB] text-slate-900">
-      {/* Barre supérieure minimaliste : sélecteur de langue */}
-      <header className="w-full max-w-md mx-auto px-4 pt-4 pb-1 flex items-center justify-end">
+      {/* Barre supérieure minimaliste : bouton retour + sélecteur de langue */}
+      <header className="w-full max-w-md mx-auto px-4 pt-4 pb-1 flex items-center justify-between gap-2">
+        {onBack ? (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-slate-900 text-slate-700 hover:text-white border border-slate-200/80 text-xs sm:text-sm font-semibold shadow-sm transition-all duration-150 active:scale-95 cursor-pointer"
+            aria-label="Retourner à la page d'accueil"
+          >
+            <svg
+              className="w-4 h-4 shrink-0"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={2.2}
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M15.75 19.5L8.25 12l7.5-7.5"
+              />
+            </svg>
+            <span>Retour</span>
+          </button>
+        ) : (
+          <div />
+        )}
         <GlobeLanguageSelector />
       </header>
 
@@ -420,7 +446,7 @@ export default function AuthPage({
                 </div>
                 {mode === "signup" && (
                   <p className="text-[11px] text-slate-400 mt-1">
-                    Minimum 8 caractères. Une confirmation par email sera demandée.
+                    Minimum 8 caractères.
                   </p>
                 )}
               </div>

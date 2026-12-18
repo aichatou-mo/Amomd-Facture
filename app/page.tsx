@@ -304,7 +304,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
         try {
           const savedName = window.localStorage.getItem(`izifacture_user_fullname_${em}`) || "";
           if (savedName.trim()) setCustomDisplayName(savedName.trim());
-        } catch {}
+        } catch { }
       }
     };
 
@@ -393,9 +393,9 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
         const primaryComp =
           dbCompanies && dbCompanies.length > 0
             ? {
-                ...dbCompanies[0],
-                ...(cachedLocal && cachedLocal.id === dbCompanies[0].id ? cachedLocal : {}),
-              }
+              ...dbCompanies[0],
+              ...(cachedLocal && cachedLocal.id === dbCompanies[0].id ? cachedLocal : {}),
+            }
             : cachedLocal || buildCleanCompany(user);
 
         writeLocalCompanyProfile(user.id, primaryComp, user.email);
@@ -456,7 +456,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     setShowLogoutConfirm(false);
     try {
       await supabase.auth.signOut();
-    } catch {}
+    } catch { }
     // Purge complète de toutes les données sensibles en cache local (factures, clients, entreprise, équipe, IA)
     purgeLocalWorkspaceStorage();
     setWorkspaceReady(false);
@@ -797,7 +797,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
       showLegalMentionsOnInvoice: true,
       invoiceTemplateId:
         updated.invoiceTemplateId &&
-        ["tpl-1", "tpl-2", "tpl-3", "tpl-4"].includes(updated.invoiceTemplateId)
+          ["tpl-1", "tpl-2", "tpl-3", "tpl-4"].includes(updated.invoiceTemplateId)
           ? updated.invoiceTemplateId
           : "tpl-1",
       profileConfigured: true,
@@ -823,11 +823,11 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     setSelectedInvoice((prev) =>
       prev
         ? {
-            ...prev,
-            company: normalized,
-            companyName: normalized.name,
-            templateId: normalized.invoiceTemplateId || prev.templateId,
-          }
+          ...prev,
+          company: normalized,
+          companyName: normalized.name,
+          templateId: normalized.invoiceTemplateId || prev.templateId,
+        }
         : prev
     );
     void upsertCompany(normalized, authUser.id);
@@ -841,10 +841,10 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
       activeCompany.name.trim().toLowerCase() !== "mon entreprise";
     const hasKeyInfo = Boolean(
       activeCompany.address?.trim() ||
-        activeCompany.phone?.trim() ||
-        activeCompany.nif?.trim() ||
-        activeCompany.rccm?.trim() ||
-        activeCompany.logoUrl
+      activeCompany.phone?.trim() ||
+      activeCompany.nif?.trim() ||
+      activeCompany.rccm?.trim() ||
+      activeCompany.logoUrl
     );
     return hasCustomName && hasKeyInfo;
   }, [activeCompany]);
@@ -859,7 +859,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
       if (savedName.trim()) {
         setCustomDisplayName(savedName.trim());
       }
-    } catch {}
+    } catch { }
   }, [authUser?.email]);
 
   // Écran de vérification initiale de session (sécurisé avec styles inline + classes Tailwind)
@@ -948,14 +948,14 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     typeof authUser.user_metadata?.full_name === "string"
       ? authUser.user_metadata.full_name.trim()
       : typeof authUser.user_metadata?.name === "string"
-      ? authUser.user_metadata.name.trim()
-      : typeof authUser.user_metadata?.display_name === "string"
-      ? authUser.user_metadata.display_name.trim()
-      : "";
+        ? authUser.user_metadata.name.trim()
+        : typeof authUser.user_metadata?.display_name === "string"
+          ? authUser.user_metadata.display_name.trim()
+          : "";
   const isMetaRealName = Boolean(
     metaFullName &&
-      metaFullName.toLowerCase() !== emailHandle &&
-      !metaFullName.includes("@")
+    metaFullName.toLowerCase() !== emailHandle &&
+    !metaFullName.includes("@")
   );
   const signatoryName = (() => {
     const sig = (activeCompany.signatory || "").trim();
@@ -998,11 +998,11 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     if (typeof window !== "undefined" && cleanEmailKey) {
       try {
         window.localStorage.setItem(`izifacture_user_fullname_${cleanEmailKey}`, cleaned);
-      } catch {}
+      } catch { }
     }
     try {
       await supabase.auth.updateUser({ data: { full_name: cleaned } });
-    } catch {}
+    } catch { }
   };
 
   const DATE_FILTER_LABELS: Record<string, string> = {
@@ -1155,7 +1155,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
           {/* ========================================================= */}
           {/* 1. TABLEAU DE BORD LUMINEUX & AÉRÉ                        */}
           {/* ========================================================= */}
-          {currentTab === "dashboard" && (!workspaceReady ? (
+          {currentTab === "dashboard" && (!workspaceReady || (isDbLoading && invoices.length === 0 && clients.length === 0) ? (
             <DashboardSkeleton />
           ) : (
             <div className="space-y-6 animate-fade-in">
@@ -1325,12 +1325,12 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                             combo.labelKey === "all"
                               ? (t.allInvoicesComboLabel || "Toutes les factures réunies")
                               : combo.labelKey === "paid"
-                              ? (t.kpiTotalPaid || "Total Encaissé")
-                              : combo.labelKey === "pending"
-                              ? (t.kpiPending || "Factures en Attente")
-                              : combo.labelKey === "closest"
-                              ? (t.closestMatchLabel || "Regroupement le plus proche")
-                              : combo.label;
+                                ? (t.kpiTotalPaid || "Total Encaissé")
+                                : combo.labelKey === "pending"
+                                  ? (t.kpiPending || "Factures en Attente")
+                                  : combo.labelKey === "closest"
+                                    ? (t.closestMatchLabel || "Regroupement le plus proche")
+                                    : combo.label;
 
                           return (
                             <div
@@ -1369,10 +1369,10 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                                     inv.status === "payee"
                                       ? (t.statusPaid || "Payée")
                                       : inv.status === "envoyee"
-                                      ? (t.statusSent || "Envoyée")
-                                      : inv.status === "en_retard"
-                                      ? (t.statusOverdue || "En retard")
-                                      : (t.statusDraft || "Brouillon");
+                                        ? (t.statusSent || "Envoyée")
+                                        : inv.status === "en_retard"
+                                          ? (t.statusOverdue || "En retard")
+                                          : (t.statusDraft || "Brouillon");
                                   return (
                                     <div key={inv.id} className="space-y-1">
                                       {invIdx > 0 && (
@@ -1606,7 +1606,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
           {/* ========================================================= */}
           {/* 2. LISTE DES FACTURES                                     */}
           {/* ========================================================= */}
-          {currentTab === "invoices" && (!workspaceReady ? (
+          {currentTab === "invoices" && (!workspaceReady || (isDbLoading && invoices.length === 0) ? (
             <InvoicesListSkeleton />
           ) : (
             <InvoicesListPage
@@ -1682,7 +1682,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
           {/* ========================================================= */}
           {/* 5. ANNUAIRE CLIENTS COMPLET                               */}
           {/* ========================================================= */}
-          {currentTab === "clients" && (!workspaceReady ? (
+          {currentTab === "clients" && (!workspaceReady || (isDbLoading && clients.length === 0) ? (
             <ClientsListSkeleton />
           ) : (
             <ClientsPage
