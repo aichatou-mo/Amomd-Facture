@@ -600,6 +600,13 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     // Mise à jour immédiate de l'état et du cache local (0ms, par ID + email)
     setInvoices(nextInvoices);
     writeCachedInvoices(authUser.id, nextInvoices, authUser.email);
+    // Réinitialiser les filtres pour que la facture nouvellement créée soit toujours visible immédiatement
+    if (!exists) {
+      setSearchQuery("");
+      setDateFilterStart("");
+      setDateFilterEnd("");
+      setSelectedDateRange("all");
+    }
 
     recordTeamActivity(activeCompany.id, {
       memberId: authUser.id,

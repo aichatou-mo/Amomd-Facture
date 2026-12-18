@@ -41,22 +41,39 @@ function stripAccents(str: string): string {
 }
 
 function isGreetingOrSmallTalk(raw: string): "greeting" | "thanks" | "help" | "bye" | null {
-  const s = stripAccents(raw).replace(/[!.,?]+/g, "").trim();
+  const s = stripAccents(raw).replace(/[!.,?;:]+/g, " ").replace(/\s+/g, " ").trim();
   if (!s) return null;
 
+  // Si le message contient une intention métier claire, ne pas le traiter comme une simple salutation
+  const hasBusinessKeyword =
+    /(?:facture|proforma|avoir|devis|client|analyse|bilan|stat|retard|impaye|payee?|encaisse|attente|combien|cherche|trouve|modifie|change|corrige|supprime|cree|ajoute|remise|escompte|tva|avance|transport|fcfa|cfa)/.test(
+      s
+    ) || /\d{3,}/.test(s);
+
   if (
-    /^(?:salut|bonjour|bonsoir|hello|hi|hey|coucou|salam|salam\s+alaykoum|sannu|yo|bsr|bjr|slt|ca\s+va|comment\s+ca\s+va|comment\s+vas[- ]tu|tu\s+vas\s+bien)(?:\s+(?:amomd|ia|assistant|agent|frere|ami|boss|tout\s+le\s+monde))?$/.test(
+    !hasBusinessKeyword &&
+    /^(?:salut|bonjour|bonsoir|hello|hi|hey|coucou|salam|sannu|yo|bsr|bjr|slt|ca\s+va|comment\s+ca\s+va|comment\s+vas[- ]tu|tu\s+vas\s+bien|bon\s+jour)\b/.test(
       s
     )
   ) {
     return "greeting";
   }
 
-  if (/^(?:merci|merci\s+beaucoup|super\s+merci|thanks|thank\s+you|parfait|genial|top|ok\s+merci|d'accord\s+merci|c'est\s+bon|ok|d'accord)$/.test(s)) {
+  if (
+    !hasBusinessKeyword &&
+    /^(?:merci|super|thanks|thank\s+you|parfait|genial|top|ok|d'accord|c'est\s+bon|tres\s+bien)\b/.test(
+      s
+    )
+  ) {
     return "thanks";
   }
 
-  if (/^(?:au\s+revoir|bye|a\s+bientot|a\s+plus|bonne\s+journee|bonne\s+soiree|ciao)$/.test(s)) {
+  if (
+    !hasBusinessKeyword &&
+    /^(?:au\s+revoir|bye|a\s+bientot|a\s+plus|bonne\s+journee|bonne\s+soiree|ciao)\b/.test(
+      s
+    )
+  ) {
     return "bye";
   }
 
@@ -617,19 +634,69 @@ export function runAmomdAgent(params: {
     return analyticsResult;
   }
 
-  // 5. Modification explicite de la dernière facture (ne JAMAIS créer une facture inventée !)
+  // 5. Modification explicite d'une facture existante (dans la discussion OU dans tout l'annuaire des factures !)
   const hasModificationVerb =
-    /(?:modifie|modifier|change|changer|remplace|remplacer|corrige|corrig|mets?\s+[àa]\s+jour|ajoute|ajouter|rajoute|rajouter|applique|appliquer|retire|retirer|passe\s+(?:le|la|en|au))/.test(
+    /(?:modifie|modifier|change|changer|remplace|remplacer|corrige|corriger|edite|editer|mets?\s+[àa]\s+jour|ajoute|ajouter|rajoute|rajouter|applique|appliquer|retire|retirer|passe\s+(?:le|la|en|au))/.test(
       norm
     );
-  const explicitlyWantsNew = /(?:nouvelle\s+facture|autre\s+facture|cr[eé]e[rz]?\s+une\s+facture|fais[- ]moi\s+une\s+facture)/.test(
+  const explicitlyWantsNew = /(?:nouvelle\s+facture|autre\s+facture|cr[eé]e[rz]?\s+une\s+(?:nouvelle\s+)?facture|fais[- ]moi\s+une\s+(?:nouvelle\s+)?facture)/.test(
     norm
   );
 
-  if (previousInvoice && hasModificationVerb && !explicitlyWantsNew) {
+  if (hasModificationVerb && !explicitlyWantsNew) {
+    // Chercher d'abord par numéro de facture explicite
+    const numMatch = trimmed.match(/\b([A-Z]{2,4}-\d{4}-\d{2,5})\b/i);
+    let targetToModify: Invoice | null = null;
+    if (numMatch) {
+      targetToModify =
+        invoices.find((i) => i.number.toLowerCase() === numMatch[1].toLowerCase()) || null;
+    }
+
+    // Sinon par client mentionné
+    if (!targetToModify && invoices.length > 0) {
+      const byClient = invoices.filter(
+        (i) => i.clientName.trim().length >= 3 && norm.includes(stripAccents(i.clientName))
+      );
+      if (byClient.length === 1) {
+        targetToModify = byClient[0];
+      }
+    }
+
+    // Sinon la dernière facture générée dans la conversation ou la dernière facture du tableau de bord
+    if (!targetToModify) {
+      targetToModify = previousInvoice || invoices[0] || null;
+    }
+
+    if (!targetToModify) {
+      return {
+        action: "conversation",
+        text: "Je ne trouve aucune facture existante à modifier. Crée d'abord une facture (ex. : « Facture 500 000 pour Sahel Tech ») puis je pourrai la modifier.",
+      };
+    }
+
+    // Si l'utilisateur demande juste "je veux modifier la facture" SANS préciser QUOI modifier :
+    // lui montrer la facture + lui proposer les actions sans rien modifier ni réinventer !
+    const hasSpecificChange =
+      /\d/.test(trimmed) ||
+      /(?:client|destinataire|objet|designation|nom|tva|remise|escompte|avance|transport|precompte|consignation|sans\s+tva|proforma|avoir|payee?|en\s+retard|envoyee?|brouillon)/.test(
+        norm
+      );
+    if (!hasSpecificChange) {
+      return {
+        action: "invoice_list",
+        text: `Quelle modification veux-tu apporter à la facture ${targetToModify.number} (${targetToModify.clientName}) ?\nTu peux aussi cliquer sur « Modifier » ci-dessous pour l'ouvrir dans l'éditeur.`,
+        matchedInvoices: invoices.slice(0, 4),
+        suggestions: [
+          `Ajoute une remise de 5% sur ${targetToModify.number}`,
+          `Passe la TVA à 18% sur ${targetToModify.number}`,
+          `Ajoute une avance de 100 000`,
+        ],
+      };
+    }
+
     const modified = modifyExistingInvoice(
       trimmed,
-      previousInvoice,
+      targetToModify,
       company,
       clients,
       lastCreatedClient
@@ -641,7 +708,7 @@ export function runAmomdAgent(params: {
     };
   }
 
-  // 6. Création d'une nouvelle facture (seulement si l'intention est réelle !)
+  // 6. Création d'une nouvelle facture (seulement si l'intention est réelle ET un montant est fourni !)
   const hasInvoiceIntent =
     /(?:facture|proforma|avoir|devis|rasit|invoice|factura|fatura|rechnung)/.test(norm) ||
     /(?:\d[\d\s.,]*\s*(?:fcfa|cfa|francs?|k\b|mille|million))/.test(norm) ||
@@ -650,12 +717,30 @@ export function runAmomdAgent(params: {
   if (!hasInvoiceIntent) {
     return {
       action: "conversation",
-      text: `Je n'ai pas voulu inventer de facture à partir de votre message.\n\nDites-moi ce que vous voulez faire :\n• « Fais-moi une analyse de mes factures »\n• « Crée un client [Nom] »\n• « Facture de 500 000 pour [Client] »\n• « Modifie la remise à 5% »`,
+      text: `Dis-moi ce que tu veux faire et je m'en occupe :\n• « Analyse de mes factures » ou « Combien en retard ? »\n• « Crée un client [Nom] »\n• « Facture de 500 000 pour [Client] »\n• « Modifie la facture [N°] : remise 5% »`,
       suggestions: [
         "Analyse de mes factures",
         "Combien de factures en retard ?",
-        "Facture 500 000 pour Sahel Tech",
+        "Crée un client Sahel Tech à Niamey",
       ],
+    };
+  }
+
+  // Ne JAMAIS inventer un montant de 1 000 000 FCFA si l'utilisateur n'a donné aucun chiffre
+  const hasExplicitAmount = /\d/.test(trimmed) || /(?:mille|million|cent)/.test(norm);
+  if (!hasExplicitAmount) {
+    return {
+      action: "conversation",
+      text: `Avec plaisir ! Quel est le **montant** (et le **client** si différent) pour cette facture ?\nExemple : « Facture de 500 000 pour Sahel Tech remise 5% ».`,
+      suggestions: lastCreatedClient
+        ? [
+            `Facture 250 000 pour ${lastCreatedClient.name}`,
+            `Facture 500 000 pour ${lastCreatedClient.name}`,
+          ]
+        : [
+            "Facture 500 000 pour Sahel Tech",
+            "Proforma 250 000 sans TVA",
+          ],
     };
   }
 

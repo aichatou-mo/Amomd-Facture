@@ -1519,6 +1519,18 @@ export default function AIAssistantModal({
                                           <span className="font-mono font-semibold text-white whitespace-nowrap">
                                             {formatFCFA(mi.netToPay ?? mi.totalTTC)}
                                           </span>
+                                          {onOpenInEditor && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                onClose();
+                                                onOpenInEditor(mi);
+                                              }}
+                                              className="px-2.5 py-1 rounded-lg bg-[#ffdc45] hover:bg-[#ffe879] text-[11px] font-bold text-[#111522] cursor-pointer"
+                                            >
+                                              Modifier
+                                            </button>
+                                          )}
                                           {onSelectInvoice && (
                                             <button
                                               type="button"
