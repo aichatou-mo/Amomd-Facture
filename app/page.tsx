@@ -59,6 +59,7 @@ import {
   writeCachedClients,
   purgeLocalWorkspaceStorage,
 } from "@/lib/supabase-service";
+import { recordTeamActivity } from "@/lib/activity-log";
 
 function buildCleanCompany(user?: User | null): CompanyProfile {
   const metaName =
@@ -102,6 +103,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
   const [workspaceReady, setWorkspaceReady] = useState<boolean>(false);
   const [authSyncVersion, setAuthSyncVersion] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const deletedInvoiceIdsRef = React.useRef<Set<string>>(new Set());
   const [actionDialog, setActionDialog] = useState<{
     isOpen: boolean;
     title: string;
@@ -411,16 +413,34 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
         writeCachedClients(user.id, mergedClients, user.email);
         setClients(mergedClients);
 
-        const dbHydrated = (dbInvoices || []).map((inv) => ({
-          ...inv,
-          company: primaryComp,
-          companyName: primaryComp.name,
-        }));
-        const cachedInvoicesLocal = readCachedInvoices(user.id, user.email).map((inv) => ({
-          ...inv,
-          company: primaryComp,
-          companyName: primaryComp.name,
-        }));
+        // Lire les IDs de factures supprimées localement pour empêcher toute résurrection lors d'une synchro
+        const deletedKey = `izifacture_deleted_invoices_${user.id}`;
+        try {
+          const rawDel = window.localStorage.getItem(deletedKey);
+          if (rawDel) {
+            const arr = JSON.parse(rawDel);
+            if (Array.isArray(arr)) {
+              arr.forEach((id) => {
+                if (typeof id === "string") deletedInvoiceIdsRef.current.add(id);
+              });
+            }
+          }
+        } catch {}
+
+        const dbHydrated = (dbInvoices || [])
+          .filter((inv) => !deletedInvoiceIdsRef.current.has(inv.id))
+          .map((inv) => ({
+            ...inv,
+            company: primaryComp,
+            companyName: primaryComp.name,
+          }));
+        const cachedInvoicesLocal = readCachedInvoices(user.id, user.email)
+          .filter((inv) => !deletedInvoiceIdsRef.current.has(inv.id))
+          .map((inv) => ({
+            ...inv,
+            company: primaryComp,
+            companyName: primaryComp.name,
+          }));
         const dbMap = new Map(dbHydrated.map((i) => [i.id, i]));
         const localOnly = cachedInvoicesLocal.filter((i) => !dbMap.has(i.id));
         const mergedInvoices = [...localOnly, ...dbHydrated];
@@ -554,11 +574,22 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     if (!authUser) return false;
 
     const effectiveNet = savedInv.netToPay ?? savedInv.totalTTC ?? 0;
+    const actorName =
+      customDisplayName.trim() ||
+      (typeof authUser.user_metadata?.full_name === "string"
+        ? authUser.user_metadata.full_name.trim()
+        : "") ||
+      activeCompany.signatory ||
+      authUser.email?.split("@")[0] ||
+      "Titulaire du compte";
     const enrichedInv: Invoice = {
       ...savedInv,
       company: savedInv.company || activeCompany,
       companyName: savedInv.companyName || activeCompany.name,
       paidAmount: savedInv.status === "payee" ? effectiveNet : 0,
+      createdByName: savedInv.createdByName || actorName,
+      createdByRole: savedInv.createdByRole || "Chef d'entreprise",
+      createdByEmail: savedInv.createdByEmail || authUser.email || undefined,
     };
 
     const exists = invoices.some((i) => i.id === enrichedInv.id);
@@ -569,6 +600,15 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     // Mise à jour immédiate de l'état et du cache local (0ms, par ID + email)
     setInvoices(nextInvoices);
     writeCachedInvoices(authUser.id, nextInvoices, authUser.email);
+
+    recordTeamActivity(activeCompany.id, {
+      memberId: authUser.id,
+      memberName: enrichedInv.createdByName || actorName,
+      memberRole: enrichedInv.createdByRole || "Chef d'entreprise",
+      action: exists ? "Facture modifiée" : "Facture créée",
+      detail: `${enrichedInv.number} — ${enrichedInv.clientName} (${formatFCFA(effectiveNet)})`,
+      type: "invoice",
+    });
 
     const { nextClients, matchedClient } = computeSyncedClient(
       enrichedInv.clientName,
@@ -624,10 +664,20 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     return true;
   };
 
-  // 2. Supprimer une facture
+  // 2. Supprimer une facture (disparition immédiate de partout + anti-résurrection synchro)
   const handleDeleteInvoice = async (id: string) => {
     if (!authUser) return;
     const target = invoices.find((i) => i.id === id);
+
+    // Mémoriser l'ID supprimé pour empêcher une requête Supabase en cours de réafficher la facture
+    deletedInvoiceIdsRef.current.add(id);
+    try {
+      window.localStorage.setItem(
+        `izifacture_deleted_invoices_${authUser.id}`,
+        JSON.stringify(Array.from(deletedInvoiceIdsRef.current).slice(-200))
+      );
+    } catch {}
+
     const nextInvoices = invoices.filter((i) => i.id !== id);
     setInvoices(nextInvoices);
     writeCachedInvoices(authUser.id, nextInvoices, authUser.email);
@@ -646,10 +696,32 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
           companyId: activeCompany.id,
         });
       }
+
+      recordTeamActivity(activeCompany.id, {
+        memberId: authUser.id,
+        memberName:
+          customDisplayName.trim() ||
+          activeCompany.signatory ||
+          authUser.email?.split("@")[0] ||
+          "Titulaire du compte",
+        memberRole: "Chef d'entreprise",
+        action: "Facture supprimée",
+        detail: `${target.number} — ${target.clientName}`,
+        type: "security",
+      });
     }
 
-    setSelectedInvoice(nextInvoices[0] || null);
-    handleTabChange("invoices");
+    if (selectedInvoice?.id === id) {
+      setSelectedInvoice(nextInvoices[0] || null);
+    }
+    if (editingInvoice?.id === id) {
+      setEditingInvoice(null);
+    }
+    // Rester sur le tableau de bord si on supprime depuis "Factures récentes"
+    if (currentTab === "invoice-detail") {
+      handleTabChange("invoices");
+    }
+
     setActionDialog({
       isOpen: true,
       title: t.dialogInvoiceDeletedTitle || "Facture supprimée",
@@ -660,7 +732,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
       icon: "check",
     });
 
-    void removeInvoiceFromDb(id, authUser.id);
+    await removeInvoiceFromDb(id, authUser.id);
   };
 
   // 3. Changer le statut d'une facture (instantané + dialogue épuré)
@@ -696,6 +768,21 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     };
 
     const statusLabel = statusLabels[newStatus] || newStatus;
+    recordTeamActivity(activeCompany.id, {
+      memberId: authUser.id,
+      memberName:
+        customDisplayName.trim() ||
+        activeCompany.signatory ||
+        authUser.email?.split("@")[0] ||
+        "Titulaire du compte",
+      memberRole: "Chef d'entreprise",
+      action: newStatus === "payee" ? "Paiement validé" : "Statut modifié",
+      detail: target
+        ? `${target.number} (${target.clientName}) → ${statusLabel}`
+        : `Statut → ${statusLabel}`,
+      type: newStatus === "payee" ? "payment" : "invoice",
+    });
+
     setActionDialog({
       isOpen: true,
       title: t.dialogStatusUpdatedTitle || "Statut mis à jour",
@@ -769,10 +856,66 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     const nextClients = clients.filter((c) => c.id !== id);
     setClients(nextClients);
     writeCachedClients(authUser.id, nextClients, authUser.email);
+
+    // Suppression en cascade de TOUTES les factures rattachées à ce client
+    let deletedCount = 0;
+    if (cl?.name) {
+      const normalizedClientName = cl.name.trim().toLowerCase();
+      const invoicesToDelete = invoices.filter(
+        (inv) => (inv.clientName || "").trim().toLowerCase() === normalizedClientName
+      );
+      if (invoicesToDelete.length > 0) {
+        deletedCount = invoicesToDelete.length;
+        const idsToDelete = new Set(invoicesToDelete.map((i) => i.id));
+        idsToDelete.forEach((invId) => deletedInvoiceIdsRef.current.add(invId));
+        try {
+          window.localStorage.setItem(
+            `izifacture_deleted_invoices_${authUser.id}`,
+            JSON.stringify(Array.from(deletedInvoiceIdsRef.current).slice(-200))
+          );
+        } catch {}
+
+        const remainingInvoices = invoices.filter((inv) => !idsToDelete.has(inv.id));
+        setInvoices(remainingInvoices);
+        writeCachedInvoices(authUser.id, remainingInvoices, authUser.email);
+
+        if (selectedInvoice && idsToDelete.has(selectedInvoice.id)) {
+          setSelectedInvoice(remainingInvoices[0] || null);
+        }
+        if (editingInvoice && idsToDelete.has(editingInvoice.id)) {
+          setEditingInvoice(null);
+        }
+
+        // Supprimer chaque facture associée en base Supabase
+        void Promise.allSettled(
+          invoicesToDelete.map((inv) => removeInvoiceFromDb(inv.id, authUser.id))
+        );
+      }
+    }
+
+    recordTeamActivity(activeCompany.id, {
+      memberId: authUser.id,
+      memberName:
+        customDisplayName.trim() ||
+        activeCompany.signatory ||
+        authUser.email?.split("@")[0] ||
+        "Titulaire du compte",
+      memberRole: "Chef d'entreprise",
+      action: "Client supprimé",
+      detail:
+        deletedCount > 0
+          ? `${cl?.name || "Client"} (+ ${deletedCount} facture${deletedCount > 1 ? "s" : ""} supprimée${deletedCount > 1 ? "s" : ""})`
+          : cl?.name || "Client",
+      type: "security",
+    });
+
     setActionDialog({
       isOpen: true,
       title: t.dialogClientDeletedTitle || "Client supprimé",
-      message: `${cl?.name || ""} — ${t.dialogClientDeletedDesc || "La fiche client a bien été supprimée."}`,
+      message:
+        deletedCount > 0
+          ? `${cl?.name || ""} — Fiche client et ${deletedCount} facture${deletedCount > 1 ? "s" : ""} associée${deletedCount > 1 ? "s" : ""} supprimées.`
+          : `${cl?.name || ""} — ${t.dialogClientDeletedDesc || "La fiche client a bien été supprimée."}`,
       icon: "check",
     });
     void removeClientFromDb(id, authUser.id);
@@ -1703,7 +1846,22 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
           ) : (
             <SettingsPage
               activeCompany={activeCompany}
-              onSaveCompany={handleSaveCompany}
+              invoices={invoices}
+              onSaveCompany={(updated) => {
+                recordTeamActivity(activeCompany.id, {
+                  memberId: authUser.id,
+                  memberName:
+                    customDisplayName.trim() ||
+                    activeCompany.signatory ||
+                    authUser.email?.split("@")[0] ||
+                    "Titulaire du compte",
+                  memberRole: "Chef d'entreprise",
+                  action: "Paramètres modifiés",
+                  detail: `Profil de ${updated.name || activeCompany.name} mis à jour`,
+                  type: "settings",
+                });
+                void handleSaveCompany(updated);
+              }}
               showToast={showToast}
               onCreateInvoiceWithTemplate={() => {
                 setEditingInvoice(null);

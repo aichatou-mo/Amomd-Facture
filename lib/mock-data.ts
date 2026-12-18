@@ -90,6 +90,9 @@ export interface Invoice {
   paidAmount: number;
   paymentMethod: PaymentMethodType;
   paymentDetail?: string;
+  createdByName?: string; // Nom du créateur / collaborateur ayant émis la facture
+  createdByRole?: string; // Rôle du créateur
+  createdByEmail?: string; // Email du créateur
   items: InvoiceItem[];
 }
 
