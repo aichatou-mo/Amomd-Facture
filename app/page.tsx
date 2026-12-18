@@ -1730,7 +1730,13 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                   const exists = prev.some(
                     (c) => c.name.toLowerCase().trim() === newClient.name.toLowerCase().trim()
                   );
-                  return exists ? prev : [newClient, ...prev];
+                  const next = exists ? prev : [newClient, ...prev];
+                  writeCachedClients(authUser.id, next, authUser.email);
+                  return next;
+                });
+                void upsertClient(newClient, {
+                  userId: authUser.id,
+                  companyId: activeCompany.id,
                 });
               }
               void handleSaveInvoice(aiInvoice, { navigateTo: "stay" });
@@ -1742,13 +1748,25 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                 icon: "check",
               });
             }}
+            onCreateClient={(newClient) => {
+              void handleAddClient(newClient);
+            }}
+            onUpdateInvoiceStatus={(invoiceId, status) => {
+              void handleUpdateStatus(invoiceId, status);
+            }}
             onOpenInEditor={(aiInvoice, newClient) => {
               if (newClient) {
                 setClients((prev) => {
                   const exists = prev.some(
                     (c) => c.name.toLowerCase().trim() === newClient.name.toLowerCase().trim()
                   );
-                  return exists ? prev : [newClient, ...prev];
+                  const next = exists ? prev : [newClient, ...prev];
+                  writeCachedClients(authUser.id, next, authUser.email);
+                  return next;
+                });
+                void upsertClient(newClient, {
+                  userId: authUser.id,
+                  companyId: activeCompany.id,
                 });
               }
               setEditingInvoice(aiInvoice);

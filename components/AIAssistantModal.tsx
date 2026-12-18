@@ -2,9 +2,10 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Invoice, CompanyProfile, Client } from "@/lib/mock-data";
+import { Invoice, InvoiceStatus, CompanyProfile, Client } from "@/lib/mock-data";
 import { formatFCFA, calculateTotals, generateSequentialInvoiceNumber } from "@/lib/money";
 import { parseInvoiceWithAI, AIParsedInvoiceResult } from "@/lib/ai-invoice-parser";
+import { runAmomdAgent, AgentKPI } from "@/lib/ai-agent";
 import { downloadInvoicePdf } from "@/lib/invoice-pdf";
 import { transcribeAudioBlobLocal } from "@/lib/local-whisper";
 import {
@@ -28,6 +29,10 @@ interface ChatMessage {
   text: string;
   timestamp: string;
   generatedResult?: AIParsedInvoiceResult;
+  createdClient?: Client;
+  kpis?: AgentKPI[];
+  matchedInvoices?: Invoice[];
+  suggestions?: string[];
   imagePreviewUrl?: string;
   fileName?: string;
 }
@@ -48,6 +53,8 @@ interface AIAssistantModalProps {
   clients?: Client[];
   invoices?: Invoice[];
   onSaveGeneratedInvoice: (invoice: Invoice, newClient?: Client) => void;
+  onCreateClient?: (client: Client) => void;
+  onUpdateInvoiceStatus?: (invoiceId: string, status: InvoiceStatus) => void;
   onOpenInEditor?: (invoice: Invoice, newClient?: Client) => void;
   onSelectInvoice?: (invoice: Invoice) => void;
   onShareWhatsApp?: (invoice: Invoice) => void;
@@ -68,9 +75,10 @@ const SPEECH_LANG_MAP: Record<Language, string> = {
 
 const SUGGESTIONS_BY_LANG: Record<Language, string[]> = {
   fr: [
-    "Facture 1 500 000 remise 5% et avance 200 000",
-    "Facture 80 unités à 100 000, remise 8%, transport 160 000, escompte 5%",
-    "Proforma 500 000 sans TVA",
+    "Fais-moi une analyse de mes factures",
+    "Combien de factures en retard ?",
+    "Crée un client Sahel Tech à Niamey",
+    "Facture 500 000 remise 5% et avance 100 000",
   ],
   en: [
     "Invoice 1 500 000 discount 5% and advance 200 000",
@@ -165,7 +173,10 @@ export default function AIAssistantModal({
   clients = [],
   invoices = [],
   onSaveGeneratedInvoice,
+  onCreateClient,
+  onUpdateInvoiceStatus,
   onOpenInEditor,
+  onSelectInvoice,
 }: AIAssistantModalProps) {
   const { t, lang, isRTL } = useTranslation();
   const [mounted, setMounted] = useState(false);
@@ -194,6 +205,7 @@ export default function AIAssistantModal({
 
   const [savedInvoiceIds, setSavedInvoiceIds] = useState<Set<string>>(new Set());
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
+  const [lastCreatedClient, setLastCreatedClient] = useState<Client | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -253,6 +265,8 @@ export default function AIAssistantModal({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+    // Ramène automatiquement en bas du champ de saisie pour toujours voir la fin du message écrit/dicté
+    el.scrollTop = el.scrollHeight;
   }, [displayedInput]);
 
   useEffect(() => {
@@ -644,17 +658,51 @@ export default function AIAssistantModal({
     setIsGenerating(true);
 
     setTimeout(() => {
-      const parsed = parseInvoiceWithAI(textToSend, activeCompany, clients, previousInv, invoices);
+      const agentRes = runAmomdAgent({
+        prompt: textToSend,
+        company: activeCompany,
+        clients,
+        invoices,
+        previousInvoice: previousInv,
+        lastCreatedClient,
+        userDisplayName,
+      });
+
+      if (agentRes.action === "client_created" && agentRes.createdClient) {
+        setLastCreatedClient(agentRes.createdClient);
+        onCreateClient?.(agentRes.createdClient);
+      }
+
+      if (agentRes.action === "status_updated" && agentRes.updatedInvoice) {
+        onUpdateInvoiceStatus?.(agentRes.updatedInvoice.id, agentRes.updatedInvoice.status);
+      }
+
+      // Si une facture déjà enregistrée vient d'être modifiée par l'agent, on la resynchronise
+      if (
+        agentRes.action === "invoice_modified" &&
+        agentRes.generatedResult?.invoice &&
+        savedInvoiceIds.has(agentRes.generatedResult.invoice.id)
+      ) {
+        onSaveGeneratedInvoice(
+          agentRes.generatedResult.invoice,
+          agentRes.generatedResult.newClientRecord
+        );
+      }
+
       const botMsg: ChatMessage = {
         id: `bot-${Date.now()}`,
         sender: "bot",
-        text: parsed.summaryText,
+        text: agentRes.text,
         timestamp: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
-        generatedResult: parsed,
+        generatedResult: agentRes.generatedResult,
+        createdClient: agentRes.createdClient,
+        kpis: agentRes.kpis,
+        matchedInvoices: agentRes.matchedInvoices,
+        suggestions: agentRes.suggestions,
       };
       setMessages((prev) => [...prev, botMsg]);
       setIsGenerating(false);
-    }, 320);
+    }, 280);
   };
 
   // ── IMPORTATION DOCUMENT / PHOTO ──
@@ -1039,98 +1087,108 @@ export default function AIAssistantModal({
           </div>
         )}
 
-        {/* Panneau optionnel : Dupliquer une facture existante */}
+        {/* Panneau mobile-first : Dupliquer une facture existante */}
         {showSimilarPicker && (
-          <div className="mx-4 mb-2 p-3.5 rounded-2xl bg-[#222327] border border-white/10 space-y-3 max-h-[46vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-white">
-                Dupliquer une facture existante
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowSimilarPicker(false);
-                  setSelectedBaseInvoice(null);
-                }}
-                className="text-xs text-[#A3A29E] hover:text-white cursor-pointer"
-              >
-                Fermer
-              </button>
-            </div>
+          <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div
+              className="fixed inset-0 bg-black/60 backdrop-blur-[1px]"
+              onClick={() => {
+                setShowSimilarPicker(false);
+                setSelectedBaseInvoice(null);
+              }}
+            />
+            <div className="relative z-10 w-full sm:max-w-md max-h-[82dvh] rounded-t-3xl sm:rounded-3xl bg-[#222327] border-t sm:border border-white/10 p-4 sm:p-5 space-y-3.5 overflow-y-auto shadow-2xl">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-white">
+                  {t.aiDuplicateInvoice || "Dupliquer une facture existante"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSimilarPicker(false);
+                    setSelectedBaseInvoice(null);
+                  }}
+                  aria-label="Fermer"
+                  className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#D4D3CE] hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <IconClose className="w-4 h-4" />
+                </button>
+              </div>
 
-            {!selectedBaseInvoice ? (
-              <div className="space-y-2">
-                <div className="relative">
-                  <IconSearch className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[#85847F]" />
+              {!selectedBaseInvoice ? (
+                <div className="space-y-3">
+                  <div className="relative">
+                    <IconSearch className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#85847F]" />
+                    <input
+                      type="text"
+                      value={invoiceSearchQuery}
+                      onChange={(e) => setInvoiceSearchQuery(e.target.value)}
+                      placeholder="Rechercher par numéro ou client..."
+                      className="w-full pl-9 pr-3 py-2.5 min-h-[44px] bg-[#171717] border border-white/10 rounded-xl text-base sm:text-xs text-white placeholder-[#787772] focus:outline-none focus:border-[#ffdc45]/50"
+                    />
+                  </div>
+                  <div className="max-h-[48dvh] overflow-y-auto space-y-2 pr-0.5">
+                    {filteredInvoices.length === 0 ? (
+                      <p className="text-xs text-[#85847F] text-center py-6">
+                        Aucune facture disponible.
+                      </p>
+                    ) : (
+                      filteredInvoices.map((inv) => (
+                        <button
+                          key={inv.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBaseInvoice(inv);
+                            setTargetClientName(inv.clientName);
+                          }}
+                          className="w-full p-3 rounded-xl bg-[#171717] hover:bg-white/[0.08] border border-white/10 flex items-center justify-between gap-2 text-left text-xs transition active:scale-[0.99] cursor-pointer"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="font-mono font-semibold text-[#ffdc45] truncate">{inv.number}</p>
+                            <p className="text-[11.5px] text-[#D4D3CE] truncate">{inv.clientName}</p>
+                          </div>
+                          <span className="font-mono font-semibold text-white shrink-0 whitespace-nowrap">
+                            {formatFCFA(inv.netToPay ?? inv.totalTTC)}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-xs text-[#A3A29E]">
+                    Modèle : <strong className="text-[#ffdc45] font-mono">{selectedBaseInvoice.number}</strong>
+                  </p>
                   <input
                     type="text"
-                    value={invoiceSearchQuery}
-                    onChange={(e) => setInvoiceSearchQuery(e.target.value)}
-                    placeholder="Rechercher par numéro ou client..."
-                    className="w-full pl-8 pr-3 py-2 bg-[#171717] border border-white/10 rounded-xl text-xs text-white placeholder-[#787772] focus:outline-none focus:border-white/30"
+                    value={targetClientName}
+                    onChange={(e) => setTargetClientName(e.target.value)}
+                    placeholder="Nom du client destinataire"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] bg-[#171717] border border-white/15 rounded-xl text-base sm:text-xs text-white focus:outline-none focus:border-[#ffdc45]/60"
                   />
+                  <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBaseInvoice(null)}
+                      className="w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#D4D3CE] cursor-pointer"
+                    >
+                      Retour
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!targetClientName.trim()}
+                      onClick={() =>
+                        handleCreateSimilarInvoice(selectedBaseInvoice, targetClientName)
+                      }
+                      className="w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] disabled:opacity-40 text-xs font-bold cursor-pointer"
+                    >
+                      Générer la facture
+                    </button>
+                  </div>
                 </div>
-                <div className="max-h-40 overflow-y-auto space-y-1.5">
-                  {filteredInvoices.length === 0 ? (
-                    <p className="text-xs text-[#85847F] text-center py-3">
-                      Aucune facture disponible.
-                    </p>
-                  ) : (
-                    filteredInvoices.map((inv) => (
-                      <button
-                        key={inv.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedBaseInvoice(inv);
-                          setTargetClientName(inv.clientName);
-                        }}
-                        className="w-full p-2.5 rounded-xl bg-[#171717] hover:bg-white/[0.08] border border-white/10 flex items-center justify-between text-left text-xs transition cursor-pointer"
-                      >
-                        <div className="min-w-0 pr-2">
-                          <p className="font-mono font-semibold text-white">{inv.number}</p>
-                          <p className="text-[11px] text-[#A3A29E] truncate">{inv.clientName}</p>
-                        </div>
-                        <span className="font-mono font-semibold text-[#E6A47E] shrink-0">
-                          {formatFCFA(inv.netToPay ?? inv.totalTTC)}
-                        </span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                <p className="text-xs text-[#A3A29E]">
-                  Modèle : <strong className="text-white font-mono">{selectedBaseInvoice.number}</strong>
-                </p>
-                <input
-                  type="text"
-                  value={targetClientName}
-                  onChange={(e) => setTargetClientName(e.target.value)}
-                  placeholder="Nom du client destinataire"
-                  className="w-full px-3 py-2 bg-[#171717] border border-white/15 rounded-xl text-xs text-white focus:outline-none focus:border-white/35"
-                />
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedBaseInvoice(null)}
-                    className="px-3 py-1.5 rounded-xl bg-white/10 text-xs text-[#D4D3CE] cursor-pointer"
-                  >
-                    Retour
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!targetClientName.trim()}
-                    onClick={() =>
-                      handleCreateSimilarInvoice(selectedBaseInvoice, targetClientName)
-                    }
-                    className="px-3.5 py-1.5 rounded-xl bg-white text-[#171717] disabled:opacity-40 text-xs font-semibold cursor-pointer"
-                  >
-                    Générer
-                  </button>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
 
@@ -1380,9 +1438,120 @@ export default function AIAssistantModal({
                                 </div>
                               </div>
                             ) : (
-                              <p className="text-sm text-[#E6E5E0] whitespace-pre-wrap leading-relaxed">
-                                {m.text}
-                              </p>
+                              <div className="space-y-3">
+                                <p className="text-sm text-[#E6E5E0] whitespace-pre-wrap leading-relaxed break-words">
+                                  {m.text}
+                                </p>
+
+                                {m.createdClient && (
+                                  <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-emerald-300 truncate">
+                                        {m.createdClient.name}
+                                      </p>
+                                      <p className="text-[11px] text-emerald-200/80 truncate">
+                                        {[m.createdClient.city, m.createdClient.phone].filter(Boolean).join(" · ") || "Ajouté à l'annuaire"}
+                                      </p>
+                                    </div>
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold shrink-0">
+                                      Créé ✓
+                                    </span>
+                                  </div>
+                                )}
+
+                                {m.kpis && m.kpis.length > 0 && (
+                                  <div className="grid grid-cols-2 gap-2">
+                                    {m.kpis.map((kpi, idx) => (
+                                      <div
+                                        key={idx}
+                                        className={`p-3 rounded-2xl border ${
+                                          kpi.tone === "success"
+                                            ? "bg-emerald-500/10 border-emerald-500/25"
+                                            : kpi.tone === "danger"
+                                            ? "bg-rose-500/10 border-rose-500/25"
+                                            : kpi.tone === "warning"
+                                            ? "bg-amber-500/10 border-amber-500/25"
+                                            : "bg-[#202124] border-white/10"
+                                        }`}
+                                      >
+                                        <p className="text-[10.5px] font-medium text-[#B5B4AF] truncate">
+                                          {kpi.label}
+                                        </p>
+                                        <p
+                                          className={`text-sm font-mono font-bold mt-0.5 break-words ${
+                                            kpi.tone === "success"
+                                              ? "text-emerald-300"
+                                              : kpi.tone === "danger"
+                                              ? "text-rose-300"
+                                              : kpi.tone === "warning"
+                                              ? "text-amber-300"
+                                              : "text-white"
+                                          }`}
+                                        >
+                                          {kpi.value}
+                                        </p>
+                                        {kpi.sub && (
+                                          <p className="text-[10px] text-[#9C9B96] mt-0.5 truncate">
+                                            {kpi.sub}
+                                          </p>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {m.matchedInvoices && m.matchedInvoices.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    {m.matchedInvoices.map((mi) => (
+                                      <div
+                                        key={mi.id}
+                                        className="p-2.5 rounded-xl bg-[#202124] border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                      >
+                                        <div className="min-w-0 flex-1">
+                                          <p className="font-mono font-bold text-[#ffdc45] truncate">
+                                            {mi.number}
+                                          </p>
+                                          <p className="text-[11px] text-[#D4D3CE] truncate">
+                                            {mi.clientName}
+                                          </p>
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                          <span className="font-mono font-semibold text-white whitespace-nowrap">
+                                            {formatFCFA(mi.netToPay ?? mi.totalTTC)}
+                                          </span>
+                                          {onSelectInvoice && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                onClose();
+                                                onSelectInvoice(mi);
+                                              }}
+                                              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer"
+                                            >
+                                              Voir
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {m.suggestions && m.suggestions.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    {m.suggestions.map((sug) => (
+                                      <button
+                                        key={sug}
+                                        type="button"
+                                        onClick={() => handleSendPrompt(sug)}
+                                        className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] text-[#D4D3CE] hover:text-white transition active:scale-95 cursor-pointer"
+                                      >
+                                        {sug}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
                             )}
                           </div>
                         </div>
@@ -1464,25 +1633,25 @@ export default function AIAssistantModal({
               </div>
             )}
 
-            {/* Menu discret "+" */}
+            {/* Menu mobile-first "+" */}
             {showAttachMenu && (
-              <div className="p-1.5 rounded-2xl bg-[#242529] border border-white/10 shadow-xl flex flex-col sm:flex-row gap-1.5 animate-fade-in">
+              <div className="p-2 rounded-2xl bg-[#242529] border border-white/10 shadow-xl grid grid-cols-1 sm:grid-cols-2 gap-1.5 animate-fade-in">
                 <button
                   type="button"
                   onClick={() => {
                     setShowAttachMenu(false);
                     setShowSimilarPicker(true);
                   }}
-                  className="flex-1 px-3 py-2 rounded-xl hover:bg-white/[0.08] text-xs font-medium text-[#E6E5E0] text-left transition cursor-pointer"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.06] text-xs font-semibold text-[#E6E5E0] text-left flex items-center gap-2 transition active:scale-[0.98] cursor-pointer"
                 >
-                  {t.aiDuplicateInvoice || "Dupliquer une facture existante"}
+                  <span className="truncate">{t.aiDuplicateInvoice || "Dupliquer une facture existante"}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex-1 px-3 py-2 rounded-xl hover:bg-white/[0.08] text-xs font-medium text-[#E6E5E0] text-left transition cursor-pointer"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.06] text-xs font-semibold text-[#E6E5E0] text-left flex items-center gap-2 transition active:scale-[0.98] cursor-pointer"
                 >
-                  {t.aiImportDoc || "Importer une photo ou un document"}
+                  <span className="truncate">{t.aiImportDoc || "Importer une photo ou un document"}</span>
                 </button>
               </div>
             )}
