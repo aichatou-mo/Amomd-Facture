@@ -222,11 +222,11 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
     <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#e8e7e2] shadow-[0_12px_32px_rgba(17,21,34,0.05)] overflow-hidden">
       {/* Header Row: Titre & Sélecteur Responsive (Mois / Trimestre / Année) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-        <div className="flex items-center gap-2">
-          <h3 className="font-serif text-base sm:text-lg font-medium text-[#111522] truncate">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <h3 className="font-serif text-base sm:text-lg font-medium text-[#111522] leading-snug">
             {t.revenueEvolution || "Évolution du Chiffre d'Affaires"}
           </h3>
-          <span className="inline-flex text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#fff0a6] text-[#332900] border border-[#ffe36a]">
+          <span className="inline-flex items-center whitespace-nowrap shrink-0 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#fff0a6] text-[#332900] border border-[#ffe36a]">
             {t.realTime || "Temps réel"}
           </span>
         </div>
@@ -284,10 +284,10 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
       </div>
 
       {/* SVG Line / Wave Chart */}
-      <div className="relative w-full overflow-hidden">
+      <div className="relative w-full overflow-x-auto no-scrollbar">
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-auto overflow-visible select-none"
+          className="w-full h-auto block select-none"
         >
           <defs>
             <linearGradient id="revenueGoldGradient" x1="0" y1="0" x2="0" y2="1">

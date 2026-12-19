@@ -1321,7 +1321,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
       </div>
 
       {/* Conteneur principal lumineux */}
-      <div className="flex-1 lg:pl-60 xl:pl-64 flex flex-col min-w-0 max-w-full w-full overflow-x-hidden print:pl-0 print:m-0 print:w-full print:block">
+      <div className="flex-1 lg:pl-60 xl:pl-64 flex flex-col min-w-0 max-w-full w-full overflow-x-clip print:pl-0 print:m-0 print:w-full print:block">
         <div className="no-print w-full max-w-full">
           <Header
             onToggleMobile={() => setMobileOpen(true)}

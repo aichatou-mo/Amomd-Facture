@@ -22,7 +22,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="fr" className="h-full scroll-smooth">
+    <html lang="fr" className="min-h-full scroll-smooth">
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -31,7 +31,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="h-full bg-[#f8f7f3] text-[#111522] antialiased selection:bg-[#ffdc45] selection:text-[#111522] overflow-x-hidden">
+      <body className="min-h-screen bg-[#f8f7f3] text-[#111522] antialiased selection:bg-[#ffdc45] selection:text-[#111522] overflow-x-clip">
         <StagingBanner />
         {children}
       </body>
