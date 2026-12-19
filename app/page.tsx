@@ -1285,7 +1285,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8f7f3] text-[#111522] flex flex-col lg:flex-row font-sans print:min-h-0 print:bg-white print:block w-full max-w-full overflow-x-hidden">
+    <div className="min-h-screen bg-[#f8f7f3] text-[#111522] flex flex-col lg:flex-row font-sans print:min-h-0 print:bg-white print:block w-full max-w-full overflow-x-clip">
       {/* Notification discrète en haut au centre (ne chevauche jamais le bouton Assistant IA) */}
       {toastMessage && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[99990] max-w-[92vw] bg-white text-[#181B2C] px-4 py-2.5 rounded-full shadow-[0_12px_32px_rgba(15,23,42,0.14)] flex items-center gap-2.5 border border-slate-200/90 animate-dialog-card no-print">

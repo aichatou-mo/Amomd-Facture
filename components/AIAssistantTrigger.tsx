@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation, Language } from "@/lib/i18n";
 
 const AI_LABEL: Record<Language, string> = {
@@ -20,13 +21,21 @@ interface AIAssistantTriggerProps {
 
 export default function AIAssistantTrigger({ onClick }: AIAssistantTriggerProps) {
   const { lang } = useTranslation();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!mounted) return null;
+
   const label = AI_LABEL[lang] || "Assistant IA";
-  return (
+  return createPortal(
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="fixed bottom-[82px] right-3 lg:bottom-6 lg:right-6 z-50 flex items-center justify-center gap-2 sm:gap-2.5 w-12 h-12 sm:w-auto sm:h-auto p-0 sm:px-4 sm:py-2.5 bg-[#111522]/95 hover:bg-[#191f30] text-white rounded-full sm:rounded-2xl shadow-xl shadow-[#111522]/40 border border-[#ffdc45]/45 backdrop-blur-sm transition-all duration-200 hover:scale-105 active:scale-95 group cursor-pointer no-print"
+      className="fixed bottom-[82px] right-3 lg:bottom-6 lg:right-6 z-[9990] flex items-center justify-center gap-2 sm:gap-2.5 w-12 h-12 sm:w-auto sm:h-auto p-0 sm:px-4 sm:py-2.5 bg-[#111522]/95 hover:bg-[#191f30] text-white rounded-full sm:rounded-2xl shadow-xl shadow-[#111522]/40 border border-[#ffdc45]/45 backdrop-blur-sm transition-all duration-200 hover:scale-105 active:scale-95 group cursor-pointer no-print"
       title={label}
     >
       <div className="relative w-8 h-8 rounded-full sm:rounded-xl bg-white p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
@@ -47,7 +56,8 @@ export default function AIAssistantTrigger({ onClick }: AIAssistantTriggerProps)
           AMOMD IA
         </span>
       </div>
-    </button>
+    </button>,
+    document.body
   );
 }
 

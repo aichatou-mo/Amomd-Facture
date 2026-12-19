@@ -32,7 +32,7 @@ html {
   scroll-behavior: smooth;
   overscroll-behavior-y: none;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -58,8 +58,8 @@ a,
 
 html,
 body {
-  max-width: 100vw;
-  overflow-x: hidden;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 body {
@@ -68,7 +68,7 @@ body {
   font-family: 'DM Sans', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
   /* Safe area insets for notched phones (iPhone X+) */
   padding-bottom: env(safe-area-inset-bottom, 0);
 }
