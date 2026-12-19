@@ -101,21 +101,14 @@ function getOrCreateOwnerAccessCode(company: CompanyProfile): string {
       .replace(/[^a-zA-Z0-9]/g, "")
       .substring(0, 4)
       .toUpperCase() || "SARL";
-  const storageKey = `izifacture_owner_access_code_${company.id || "default"}`;
-  if (typeof window !== "undefined") {
-    try {
-      const existing = window.localStorage.getItem(storageKey);
-      if (existing && existing.trim().length >= 8) {
-        return existing.trim();
-      }
-      const generated = `MASTER-${ownerPrefix}-${Math.floor(1000 + Math.random() * 9000)}`;
-      window.localStorage.setItem(storageKey, generated);
-      return generated;
-    } catch {
-      // Fallback en mémoire si localStorage indisponible
-    }
+  // Code déterministe basé sur l'identifiant unique de l'entreprise (stable après F5, déconnexion/reconnexion et multi-appareils)
+  const seed = `${company.id || "default"}:${ownerPrefix}`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % 9000;
   }
-  return `MASTER-${ownerPrefix}-1000`;
+  const digits = String(1000 + Math.abs(hash)).slice(0, 4);
+  return `MASTER-${ownerPrefix}-${digits}`;
 }
 
 function buildDefaultTeam(company: CompanyProfile): TeamMember[] {

@@ -62,8 +62,13 @@ async function sendValidatedApiMutation(
       }),
       12000
     );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.warn(`[AMOMD API] ${method} ${url} failed (${res.status}):`, errText);
+    }
     return res.ok;
-  } catch {
+  } catch (err) {
+    console.warn(`[AMOMD API] ${method} ${url} network error:`, err);
     return false;
   }
 }
@@ -520,7 +525,70 @@ export async function upsertInvoice(
     })),
   });
 
-  return ok || true;
+  if (!ok) {
+    // Repli direct via le client Supabase authentifié (protégé par FORCE RLS auth.uid() = user_id)
+    try {
+      const fallbackRow: Record<string, unknown> = {
+        id: invoice.id,
+        user_id: meta.userId,
+        company_id: meta.companyId ?? invoice.company?.id ?? null,
+        client_id: meta.clientId ?? null,
+        number: invoice.number,
+        invoice_type: invoice.invoiceType || "doit",
+        template_id: ["tpl-1", "tpl-2", "tpl-3", "tpl-4"].includes(invoice.templateId || "")
+          ? invoice.templateId
+          : "tpl-1",
+        original_invoice_ref: invoice.originalInvoiceRef ?? null,
+        avoir_reason: invoice.avoirReason ?? null,
+        proforma_validity_days: invoice.proformaValidityDays ?? null,
+        company_name: invoice.companyName || invoice.company?.name || null,
+        client_name: invoice.clientName,
+        client_contact_person: invoice.clientContactPerson ?? null,
+        client_nif: invoice.clientNif ?? null,
+        client_email: invoice.clientEmail || null,
+        client_phone: invoice.clientPhone || null,
+        client_city: invoice.clientCity || null,
+        client_address: invoice.clientAddress ?? null,
+        object: invoice.object ?? null,
+        issue_date: invoice.issueDate,
+        due_date: invoice.dueDate,
+        status: invoice.status,
+        subtotal_ht: Math.round(Number(invoice.subtotalHT) || 0),
+        discount_percent: invoice.discountPercent ?? null,
+        discount_amount: Math.round(Number(invoice.discountAmount) || 0),
+        net_commercial: Math.round(Number(invoice.netCommercial) || 0),
+        escompte_percent: invoice.escomptePercent ?? null,
+        escompte_amount: Math.round(Number(invoice.escompteAmount) || 0),
+        net_financier: Math.round(Number(invoice.netFinancier) || 0),
+        advance_amount: Math.round(Number(invoice.advanceAmount) || 0),
+        taxable_ht: Math.round(Number(invoice.taxableHT) || 0),
+        tax_rate: Number(invoice.taxRate) || 0,
+        tax_amount: Math.round(Number(invoice.taxAmount) || 0),
+        total_ttc: Math.round(Number(invoice.totalTTC) || 0),
+        precompte_rate: invoice.precompteRate ?? null,
+        precompte_amount: Math.round(Number(invoice.precompteAmount) || 0),
+        consignation_amount: Math.round(Number(invoice.consignationAmount) || 0),
+        net_to_pay: Math.round(Number(invoice.netToPay ?? invoice.totalTTC) || 0),
+        paid_amount: Math.round(Number(invoice.paidAmount) || 0),
+        payment_method: invoice.paymentMethod || "Au choix",
+        payment_detail: invoice.paymentDetail ?? null,
+      };
+      const { error: upErr } = await withTimeout(
+        supabase.from("invoices").upsert(fallbackRow, { onConflict: "id" }),
+        10000
+      );
+      if (upErr) {
+        console.warn("[AMOMD RLS] Direct invoice upsert failed:", upErr.message);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn("[AMOMD RLS] Direct invoice upsert exception:", err);
+      return false;
+    }
+  }
+
+  return ok;
 }
 
 export async function deleteInvoice(id: string, userId: string): Promise<boolean> {
@@ -532,7 +600,15 @@ export async function deleteInvoice(id: string, userId: string): Promise<boolean
     return true;
   }
 
-  await sendValidatedApiMutation("/api/invoices", "DELETE", { id });
+  const ok = await sendValidatedApiMutation("/api/invoices", "DELETE", { id });
+  if (!ok) {
+    try {
+      await withTimeout(
+        supabase.from("invoices").delete().eq("id", id).eq("user_id", userId),
+        8000
+      );
+    } catch {}
+  }
   return true;
 }
 
@@ -560,11 +636,36 @@ export async function updateInvoiceStatus(
     return true;
   }
 
-  await sendValidatedApiMutation("/api/invoices", "PATCH", {
+  const ok = await sendValidatedApiMutation("/api/invoices", "PATCH", {
     id,
     status,
     ...(paidAmount !== undefined ? { paidAmount: Math.max(0, Math.round(paidAmount)) } : {}),
   });
+  if (!ok) {
+    // Repli direct via le client Supabase authentifié (protégé par FORCE RLS auth.uid() = user_id)
+    try {
+      const patchPayload: Record<string, unknown> = { status };
+      if (paidAmount !== undefined) {
+        patchPayload.paid_amount = Math.max(0, Math.round(paidAmount));
+      }
+      const { error: patchErr } = await withTimeout(
+        supabase
+          .from("invoices")
+          .update(patchPayload)
+          .eq("id", id)
+          .eq("user_id", userId),
+        8000
+      );
+      if (patchErr) {
+        console.warn("[AMOMD RLS] Direct invoice status update failed:", patchErr.message);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn("[AMOMD RLS] Direct invoice status update exception:", err);
+      return false;
+    }
+  }
   return true;
 }
 
