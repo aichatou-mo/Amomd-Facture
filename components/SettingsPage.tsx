@@ -95,11 +95,33 @@ export function generateAccessCode(prefix: string = "AMF"): string {
   return `${clean}-${num1}-${num2}`;
 }
 
+function getOrCreateOwnerAccessCode(company: CompanyProfile): string {
+  const ownerPrefix =
+    (company.shortName || company.name || "SARL")
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .substring(0, 4)
+      .toUpperCase() || "SARL";
+  const storageKey = `izifacture_owner_access_code_${company.id || "default"}`;
+  if (typeof window !== "undefined") {
+    try {
+      const existing = window.localStorage.getItem(storageKey);
+      if (existing && existing.trim().length >= 8) {
+        return existing.trim();
+      }
+      const generated = `MASTER-${ownerPrefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+      window.localStorage.setItem(storageKey, generated);
+      return generated;
+    } catch {
+      // Fallback en mémoire si localStorage indisponible
+    }
+  }
+  return `MASTER-${ownerPrefix}-1000`;
+}
+
 function buildDefaultTeam(company: CompanyProfile): TeamMember[] {
   const ownerName = company.signatory || company.name || "Titulaire du compte";
   const initials = (company.shortName || company.name || "PR").substring(0, 2).toUpperCase();
-  const ownerPrefix = (company.shortName || company.name || "SARL").replace(/[^a-zA-Z0-9]/g, "").substring(0, 4).toUpperCase();
-  const ownerCode = `MASTER-${ownerPrefix || "SARL"}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const ownerCode = getOrCreateOwnerAccessCode(company);
   return [
     {
       id: "owner-tenant",

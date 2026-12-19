@@ -266,7 +266,7 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
           </span>
           {activeHover.collected > 0 && (
             <span className="inline-flex items-center text-[11px] font-bold text-[#285b35] bg-[#d9f0df] px-2 py-0.5 rounded-full">
-              {localizeDigits("Encaissé", lang)}
+              {t.collected || "Encaissé"}
             </span>
           )}
         </div>

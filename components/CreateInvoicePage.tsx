@@ -219,8 +219,14 @@ export default function CreateInvoicePage({
   const [invoiceNumber, setInvoiceNumber] = useState<string>(() => {
     if (editingInvoice?.number) return editingInvoice.number;
     const savedNum = initialDraft?.invoiceNumber;
-    // Si un ancien brouillon contenait un numéro aléatoire (4 chiffres), le remplacer par le numéro séquentiel officiel
-    if (savedNum && !/^(?:FAC|AV|AVOIR|PRO)-20\d{2}-\d{4}$/i.test(savedNum)) {
+    // Si un ancien brouillon contenait un numéro aléatoire (4 chiffres) ou déjà utilisé, le remplacer par le numéro séquentiel officiel
+    const isAlreadyUsed = Boolean(
+      savedNum &&
+        existingInvoices.some(
+          (inv) => (inv.number || "").trim().toLowerCase() === savedNum.trim().toLowerCase()
+        )
+    );
+    if (savedNum && !isAlreadyUsed && !/^(?:FAC|AV|AVOIR|PRO)-20\d{2}-\d{4}$/i.test(savedNum)) {
       return savedNum;
     }
     return generateSequentialInvoiceNumber(existingInvoices, "doit", todayStr);

@@ -147,8 +147,8 @@ export interface TaxCalculation {
   escomptePercent: number; // Escompte de règlement %
   escompteAmount: number; // Escompte FCFA (sur Net Commercial + Transport)
   netFinancier: number; // Net Financier = Net Commercial + Transport - Escompte
-  advanceAmount: number; // Acompte / Avance déduite en FCFA
-  subtotalHT: number; // Montant HT imposable = Net Financier - Avance
+  advanceAmount: number; // Acompte / Avance déduite en FCFA (déduite APRÈS TTC selon OHADA/DGI)
+  subtotalHT: number; // Montant HT imposable = Net Financier
   taxRate: number; // Taux de TVA (ex: 18% ou 19%)
   taxAmount: number; // Montant TVA
   totalTTC: number; // Montant TTC = HT + TVA
@@ -225,9 +225,9 @@ export function calculateTotals(
     safeEscomptePercent > 0 ? Math.round((baseForEscompte * safeEscomptePercent) / 100) : 0;
   const netFinancier = Math.max(0, baseForEscompte - escompteAmount);
 
-  // 4. Avance / Acompte déduit -> Montant HT
+  // 4. Base HT imposable (SYSCOHADA / DGI : l'avance/acompte ne réduit JAMAIS la base TVA)
   const safeAdvance = Math.max(0, Math.round(Number(advanceAmount) || 0));
-  const subtotalHT = Math.max(0, netFinancier - safeAdvance);
+  const subtotalHT = netFinancier;
 
   // 5. TVA sur Montant HT imposable -> Montant TTC
   const safeTaxRate = Math.max(0, Number(defaultTaxRate) || 0);
@@ -239,9 +239,9 @@ export function calculateTotals(
   const precompteAmount =
     safePrecompteRate > 0 ? Math.round((totalTTC * safePrecompteRate) / 100) : 0;
 
-  // 7. Consignation & Net à payer réel
+  // 7. Consignation, Avance déduite APRÈS TTC & Net à payer réel
   const safeConsignation = Math.round(Number(consignationAmount) || 0);
-  const netToPay = Math.max(0, totalTTC - precompteAmount + safeConsignation);
+  const netToPay = Math.max(0, totalTTC - precompteAmount + safeConsignation - safeAdvance);
 
   return {
     rawSubtotalHT,

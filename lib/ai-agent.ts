@@ -216,15 +216,23 @@ function resolveAnalyticsQuery(
     return null;
   }
 
-  const paidInvoices = invoices.filter((i) => i.status === "payee");
-  const pendingInvoices = invoices.filter((i) => i.status === "envoyee");
-  const overdueInvoices = invoices.filter((i) => i.status === "en_retard");
-  const draftInvoices = invoices.filter((i) => i.status === "brouillon");
+  // Règle comptable stricte : exclure Proformas (devis) et déduire les Avoirs du CA
+  const debitInvoices = invoices.filter(
+    (i) => i.invoiceType !== "proforma" && i.invoiceType !== "avoir"
+  );
+  const creditNotes = invoices.filter((i) => i.invoiceType === "avoir");
+  const paidInvoices = debitInvoices.filter((i) => i.status === "payee");
+  const pendingInvoices = debitInvoices.filter((i) => i.status === "envoyee");
+  const overdueInvoices = debitInvoices.filter((i) => i.status === "en_retard");
+  const draftInvoices = debitInvoices.filter((i) => i.status === "brouillon");
 
   const sumNet = (list: Invoice[]) =>
     list.reduce((acc, i) => acc + Math.round(i.netToPay ?? i.totalTTC ?? 0), 0);
 
-  const totalBilled = sumNet(invoices.filter((i) => i.invoiceType !== "avoir" && i.status !== "brouillon"));
+  const totalBilled = Math.max(
+    0,
+    sumNet(debitInvoices.filter((i) => i.status !== "brouillon")) - sumNet(creditNotes)
+  );
   const totalPaid = sumNet(paidInvoices);
   const totalPending = sumNet(pendingInvoices);
   const totalOverdue = sumNet(overdueInvoices);
@@ -585,7 +593,7 @@ export function runAmomdAgent(params: {
   if (smallTalk === "help") {
     return {
       action: "conversation",
-      text: `Voici tout ce que je sais faire de façon autonome :\n\n• **Analyse** : « Fais-moi un bilan de mes factures », « Combien en retard ? », « Factures payées »\n• **Clients** : « Crée un client Niger Logistics 90123456 à Niamey »\n• **Factures** : « Facture de 500 000 pour ce client remise 5% »\n• **Modification** : « Modifie le client en X », « Change la TVA à 18% », « Ajoute une avance de 100 000 »\n• **Statuts** : « Marque FA-2026-001 comme payée »`,
+      text: `Voici tout ce que je sais faire de façon autonome :\n\n• Analyse : « Fais-moi un bilan de mes factures », « Combien en retard ? », « Factures payées »\n• Clients : « Crée un client Niger Logistics 90123456 à Niamey »\n• Factures : « Facture de 500 000 pour ce client remise 5% »\n• Modification : « Modifie le client en X », « Change la TVA à 18% », « Ajoute une avance de 100 000 »\n• Statuts : « Marque FAC-001-2026 comme payée »`,
     };
   }
 
@@ -731,7 +739,7 @@ export function runAmomdAgent(params: {
   if (!hasExplicitAmount) {
     return {
       action: "conversation",
-      text: `Avec plaisir ! Quel est le **montant** (et le **client** si différent) pour cette facture ?\nExemple : « Facture de 500 000 pour Sahel Tech remise 5% ».`,
+      text: `Avec plaisir ! Quel est le montant (et le client si différent) pour cette facture ?\nExemple : « Facture de 500 000 pour Sahel Tech remise 5% ».`,
       suggestions: lastCreatedClient
         ? [
             `Facture 250 000 pour ${lastCreatedClient.name}`,

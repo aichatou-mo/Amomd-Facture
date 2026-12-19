@@ -1201,27 +1201,36 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
 
 
 
-  // Calculs 100% réels des KPIs selon la période sélectionnée
-  const totalBilledAmount = filteredInvoicesByDate.reduce(
+  // Calculs comptables stricts OHADA :
+  // - Proforma = devis (exclu du CA, encaissé, en attente et en retard)
+  // - Avoir = crédit/déduction (soustrait du Total Facturé, jamais compté en créance positive)
+  const accountingInvoices = filteredInvoicesByDate.filter(
+    (inv) => inv.invoiceType !== "proforma"
+  );
+  const debitInvoices = accountingInvoices.filter((inv) => inv.invoiceType !== "avoir");
+  const creditNotes = accountingInvoices.filter((inv) => inv.invoiceType === "avoir");
+  const totalCreditNotesAmount = creditNotes.reduce(
     (sum, inv) => sum + (inv.netToPay || inv.totalTTC || 0),
     0
   );
-  const totalPaidAmount = filteredInvoicesByDate
+  const totalBilledAmount = Math.max(
+    0,
+    debitInvoices.reduce((sum, inv) => sum + (inv.netToPay || inv.totalTTC || 0), 0) -
+      totalCreditNotesAmount
+  );
+  const totalPaidAmount = debitInvoices
     .filter((inv) => inv.status === "payee")
-    .reduce(
-      (sum, inv) => sum + (inv.netToPay ?? inv.totalTTC ?? 0),
-      0
-    );
-  const pendingAmount = filteredInvoicesByDate
+    .reduce((sum, inv) => sum + (inv.netToPay ?? inv.totalTTC ?? 0), 0);
+  const pendingAmount = debitInvoices
     .filter((inv) => inv.status === "envoyee")
     .reduce((sum, inv) => sum + (inv.netToPay || inv.totalTTC || 0), 0);
-  const overdueAmount = filteredInvoicesByDate
+  const overdueAmount = debitInvoices
     .filter((inv) => inv.status === "en_retard")
     .reduce((sum, inv) => sum + (inv.netToPay || inv.totalTTC || 0), 0);
 
-  const paidCount = filteredInvoicesByDate.filter((i) => i.status === "payee").length;
-  const pendingCount = filteredInvoicesByDate.filter((i) => i.status === "envoyee").length;
-  const overdueCount = filteredInvoicesByDate.filter((i) => i.status === "en_retard").length;
+  const paidCount = debitInvoices.filter((i) => i.status === "payee").length;
+  const pendingCount = debitInvoices.filter((i) => i.status === "envoyee").length;
+  const overdueCount = debitInvoices.filter((i) => i.status === "en_retard").length;
   const recoveryRatePct =
     totalBilledAmount > 0
       ? Math.round((totalPaidAmount / totalBilledAmount) * 100)
