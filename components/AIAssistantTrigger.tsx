@@ -25,10 +25,11 @@ export default function AIAssistantTrigger({ onClick }: AIAssistantTriggerProps)
     <button
       type="button"
       onClick={onClick}
-      className="fixed bottom-[76px] right-3 lg:bottom-6 lg:right-6 z-40 flex items-center gap-2 sm:gap-2.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-[#111522]/95 hover:bg-[#191f30] text-white rounded-2xl shadow-xl shadow-[#111522]/40 border border-[#ffdc45]/35 backdrop-blur-sm transition-all duration-200 hover:scale-105 active:scale-95 group cursor-pointer no-print"
+      aria-label={label}
+      className="fixed bottom-[82px] right-3 lg:bottom-6 lg:right-6 z-40 flex items-center justify-center gap-2 sm:gap-2.5 w-12 h-12 sm:w-auto sm:h-auto p-0 sm:px-4 sm:py-2.5 bg-[#111522]/95 hover:bg-[#191f30] text-white rounded-full sm:rounded-2xl shadow-xl shadow-[#111522]/40 border border-[#ffdc45]/45 backdrop-blur-sm transition-all duration-200 hover:scale-105 active:scale-95 group cursor-pointer no-print"
       title={label}
     >
-      <div className="relative w-8 h-8 rounded-xl bg-white p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+      <div className="relative w-8 h-8 rounded-full sm:rounded-xl bg-white p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/logo-amomd-icon.png"
@@ -38,11 +39,11 @@ export default function AIAssistantTrigger({ onClick }: AIAssistantTriggerProps)
         <span className="w-2 h-2 rounded-full bg-[#ffdc45] absolute -top-0.5 -right-0.5 animate-ping" />
         <span className="w-2 h-2 rounded-full bg-[#ffdc45] absolute -top-0.5 -right-0.5" />
       </div>
-      <div className="flex flex-col text-left">
-        <span className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#ffdc45] leading-none flex items-center gap-1">
+      <div className="hidden sm:flex flex-col text-left">
+        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#ffdc45] leading-none flex items-center gap-1">
           <span>{label}</span>
         </span>
-        <span className="text-[11px] sm:text-xs font-black tracking-tight text-white leading-tight mt-0.5">
+        <span className="text-xs font-black tracking-tight text-white leading-tight mt-0.5">
           AMOMD IA
         </span>
       </div>

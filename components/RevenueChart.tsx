@@ -264,9 +264,11 @@ export default function RevenueChart({ invoices }: RevenueChartProps) {
           <span className="text-xl sm:text-2xl font-black text-[#111522] font-mono tracking-tight whitespace-nowrap">
             {formatMoneyLang(activeHover.collected, lang)}
           </span>
-          <span className="inline-flex items-center text-[11px] font-bold text-[#285b35] bg-[#d9f0df] px-2 py-0.5 rounded-full">
-            ↗ {localizeDigits("+18.4%", lang)}
-          </span>
+          {activeHover.collected > 0 && (
+            <span className="inline-flex items-center text-[11px] font-bold text-[#285b35] bg-[#d9f0df] px-2 py-0.5 rounded-full">
+              {localizeDigits("Encaissé", lang)}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-3 text-xs font-bold">

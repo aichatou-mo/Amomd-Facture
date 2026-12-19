@@ -27,6 +27,7 @@ interface InvoiceDetailPageProps {
   onEdit: (invoice: Invoice) => void;
   onDelete: (id: string) => void;
   onUpdateStatus: (id: string, newStatus: InvoiceStatus) => void;
+  onConvertToInvoice?: (invoice: Invoice) => void;
 }
 
 const STATUS_OPTIONS: Array<{
@@ -70,6 +71,7 @@ export default function InvoiceDetailPage({
   onEdit,
   onDelete,
   onUpdateStatus,
+  onConvertToInvoice,
 }: InvoiceDetailPageProps) {
   const { t, lang } = useTranslation();
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -371,6 +373,31 @@ export default function InvoiceDetailPage({
                 <div className="text-[10px] text-[#697080] font-normal">{t.editAmountsDesc || "Éditer les montants et lignes"}</div>
               </div>
             </button>
+
+            {onConvertToInvoice && invoice.invoiceType === "proforma" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  setIsStatusSubmenuOpen(false);
+                  onConvertToInvoice(invoice);
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#111522] hover:bg-[#fff0a6]/45 transition-all duration-150 active:scale-95 text-left cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-lg bg-[#d9f0df] text-[#285b35] flex items-center justify-center shrink-0 border border-[#b9dfc8]">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M17 3l4 4-4 4" />
+                    <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                    <path d="M7 21l-4-4 4-4" />
+                    <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                  </svg>
+                </div>
+                <div>
+                  <div className="font-bold text-[#111522]">Convertir en facture de Doit</div>
+                  <div className="text-[10px] text-[#697080] font-normal">Créer une facture officielle à partir de ce devis</div>
+                </div>
+              </button>
+            )}
 
             {/* 3. Télécharger la facture en version PDF */}
             <button

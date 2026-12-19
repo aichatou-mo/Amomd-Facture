@@ -18,6 +18,7 @@ interface RecentInvoicesListProps {
   onEditInvoice: (invoice: Invoice) => void;
   onUpdateStatus: (id: string, status: InvoiceStatus) => void;
   onDeleteInvoice: (id: string) => void;
+  onConvertToInvoice?: (invoice: Invoice) => void;
 }
 
 export default function RecentInvoicesList({
@@ -27,6 +28,7 @@ export default function RecentInvoicesList({
   onEditInvoice,
   onUpdateStatus,
   onDeleteInvoice,
+  onConvertToInvoice,
 }: RecentInvoicesListProps) {
   const { t, lang } = useTranslation();
   const [mounted, setMounted] = useState(false);
@@ -231,6 +233,34 @@ export default function RecentInvoicesList({
               </svg>
               <span className="truncate">{t.modify || "Modifier"}</span>
             </button>
+
+            {onConvertToInvoice && openMenu.invoice.invoiceType === "proforma" && (
+              <button
+                type="button"
+                onClick={() => {
+                  const inv = openMenu.invoice;
+                  setOpenMenu(null);
+                  onConvertToInvoice(inv);
+                }}
+                className="w-full px-4 py-2.5 hover:bg-[#fff0a6]/45 text-[13px] font-semibold text-[#111522] flex items-center gap-3 text-left transition cursor-pointer"
+              >
+                <svg
+                  className="w-4 h-4 text-[#a18400] shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M17 3l4 4-4 4" />
+                  <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                  <path d="M7 21l-4-4 4-4" />
+                  <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                </svg>
+                <span className="truncate">Convertir en facture</span>
+              </button>
+            )}
 
             <button
               type="button"

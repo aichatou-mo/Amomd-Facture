@@ -146,10 +146,6 @@ export default function ClientsPage({
         nif: nif.trim() || undefined,
       };
       onUpdateClient(updated);
-      setSuccessDialog({
-        title: t.dialogClientUpdatedTitle || "Client mis à jour",
-        message: `${updated.name} — ${t.dialogClientUpdatedDesc || "Les informations du client ont bien été enregistrées."}`,
-      });
     } else {
       const newClient: ExtendedClient = {
         id: `cl-${Date.now()}`,
@@ -166,10 +162,6 @@ export default function ClientsPage({
         nif: nif.trim() || undefined,
       };
       onAddClient(newClient);
-      setSuccessDialog({
-        title: t.dialogClientAddedTitle || "Client enregistré",
-        message: `${newClient.name} — ${t.dialogClientAddedDesc || "Le client a bien été ajouté à votre répertoire."}`,
-      });
     }
 
     setIsModalOpen(false);

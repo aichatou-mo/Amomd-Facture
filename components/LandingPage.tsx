@@ -115,7 +115,7 @@ export default function LandingPage({ onLogin, onGetStarted }: LandingPageProps)
 
       {/* ==================== TOP STICKY / ANIMATED HEADER ==================== */}
       <nav
-        className="fixed top-0 left-0 right-0 z-40 bg-[#111522]/95 backdrop-blur-md border-b border-white/10 shadow-lg py-2.5 sm:py-3 transition-all duration-300"
+        className="sticky top-0 left-0 right-0 z-40 bg-[#111522]/95 backdrop-blur-md border-b border-white/10 shadow-lg py-2.5 sm:py-3 transition-all duration-300"
       >
         <div className="max-w-[1160px] mx-auto px-3.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
           {/* Brand Logo */}

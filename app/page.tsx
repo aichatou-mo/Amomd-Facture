@@ -38,7 +38,7 @@ import {
   InvoiceStatus,
   Client,
 } from "@/lib/mock-data";
-import { formatFCFA, formatDateFR, parseSearchAmount, findInvoiceCombinations } from "@/lib/money";
+import { formatFCFA, formatDateFR, parseSearchAmount, findInvoiceCombinations, generateSequentialInvoiceNumber } from "@/lib/money";
 import { LanguageProvider, useTranslation, localizeDigits, formatMoneyLang } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import {
@@ -818,6 +818,41 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
     setEditingInvoice(null);
     setPreselectedClientId(null);
     handleTabChange("create-invoice");
+  };
+
+  // 4. Convertir une facture Proforma (devis) en Facture de Doit officielle
+  const handleConvertProformaToInvoice = async (proforma: Invoice) => {
+    if (!authUser) return;
+    const todayStr = new Date().toISOString().split("T")[0];
+    const dueObj = new Date();
+    dueObj.setDate(dueObj.getDate() + 30);
+    const dueStr = dueObj.toISOString().split("T")[0];
+    const newNumber = generateSequentialInvoiceNumber(invoices, "doit", todayStr);
+    const converted: Invoice = {
+      ...proforma,
+      id: `inv-conv-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      number: newNumber,
+      invoiceType: "doit",
+      originalInvoiceRef: proforma.number,
+      proformaValidityDays: undefined,
+      issueDate: todayStr,
+      dueDate: dueStr,
+      status: "envoyee",
+      paidAmount: 0,
+      items: (proforma.items || []).map((it, idx) => ({
+        ...it,
+        id: `item-conv-${Date.now()}-${idx}`,
+      })),
+    };
+
+    await handleSaveInvoice(converted, { navigateTo: "invoice-detail" });
+    setActionDialog({
+      isOpen: true,
+      title: "Proforma convertie en facture",
+      badgeText: newNumber,
+      message: `Le devis ${proforma.number} a été converti en facture de Doit officielle (${newNumber}).`,
+      icon: "check",
+    });
   };
 
   // Gestion Clients (Optimiste + Cache local + Synchro Supabase)
@@ -1742,6 +1777,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
                     onEditInvoice={handleEditInvoice}
                     onUpdateStatus={handleUpdateStatus}
                     onDeleteInvoice={handleDeleteInvoice}
+                    onConvertToInvoice={handleConvertProformaToInvoice}
                   />
                 )}
               </div>
@@ -1766,6 +1802,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
               onEditInvoice={handleEditInvoice}
               onDeleteInvoice={handleDeleteInvoice}
               onUpdateStatus={handleUpdateStatus}
+              onConvertToInvoice={handleConvertProformaToInvoice}
               searchQuery={searchQuery}
               onClearSearch={() => setSearchQuery("")}
               onOpenAIAssistant={() => setIsAiAssistantOpen(true)}
@@ -1826,6 +1863,7 @@ function MainApp({ initialTab = "dashboard" }: { initialTab?: string }) {
               onEdit={handleEditInvoice}
               onDelete={handleDeleteInvoice}
               onUpdateStatus={handleUpdateStatus}
+              onConvertToInvoice={handleConvertProformaToInvoice}
             />
           ) : null)}
 
