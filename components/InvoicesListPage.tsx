@@ -696,6 +696,7 @@ export default function InvoicesListPage({
                       currentStatus={inv.status}
                       onUpdateStatus={(s) => onUpdateStatus?.(inv.id, s)}
                       variant="badge"
+                      invoiceType={inv.invoiceType}
                     />
                   </td>
                   <td className="py-4 px-3 text-right font-mono font-extrabold text-[#111522] whitespace-nowrap">
@@ -756,6 +757,7 @@ export default function InvoicesListPage({
                     currentStatus={inv.status}
                     onUpdateStatus={(s) => onUpdateStatus?.(inv.id, s)}
                     variant="badge"
+                    invoiceType={inv.invoiceType}
                   />
                   <button
                     type="button"

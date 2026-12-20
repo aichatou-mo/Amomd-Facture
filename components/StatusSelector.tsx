@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { InvoiceStatus } from "@/lib/mock-data";
+import { InvoiceStatus, InvoiceType } from "@/lib/mock-data";
 import { useTranslation } from "@/lib/i18n";
 
 interface StatusSelectorProps {
@@ -10,6 +10,7 @@ interface StatusSelectorProps {
   onUpdateStatus: (newStatus: InvoiceStatus) => void;
   variant?: "button" | "compact" | "badge";
   className?: string;
+  invoiceType?: InvoiceType;
 }
 
 export default function StatusSelector({
@@ -17,6 +18,7 @@ export default function StatusSelector({
   onUpdateStatus,
   variant = "button",
   className = "",
+  invoiceType,
 }: StatusSelectorProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
@@ -29,7 +31,7 @@ export default function StatusSelector({
     setMounted(true);
   }, []);
 
-  const statuses: Array<{
+  const allStatuses: Array<{
     id: InvoiceStatus;
     label: string;
     icon: string;
@@ -71,7 +73,13 @@ export default function StatusSelector({
       },
     ];
 
-  const currentInfo = statuses.find((s) => s.id === currentStatus) || statuses[0];
+  // Une Proforma est un devis (hors financier) : seuls Envoyée et Brouillon s'appliquent tant qu'elle n'est pas convertie
+  const statuses =
+    invoiceType === "proforma"
+      ? allStatuses.filter((s) => s.id === "envoyee" || s.id === "brouillon")
+      : allStatuses;
+
+  const currentInfo = allStatuses.find((s) => s.id === currentStatus) || allStatuses[0];
 
   const updatePosition = useCallback(() => {
     if (!triggerRef.current) return;

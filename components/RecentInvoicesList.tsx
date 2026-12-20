@@ -133,6 +133,7 @@ export default function RecentInvoicesList({
                     currentStatus={inv.status}
                     onUpdateStatus={(s) => onUpdateStatus(inv.id, s)}
                     variant="badge"
+                    invoiceType={inv.invoiceType}
                   />
                 </div>
               </div>
@@ -148,6 +149,7 @@ export default function RecentInvoicesList({
                   currentStatus={inv.status}
                   onUpdateStatus={(s) => onUpdateStatus(inv.id, s)}
                   variant="badge"
+                  invoiceType={inv.invoiceType}
                 />
               </div>
 
