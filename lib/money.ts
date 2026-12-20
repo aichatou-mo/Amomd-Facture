@@ -21,16 +21,17 @@ export function generateSequentialInvoiceNumber(
 
   const prefix = type === "avoir" ? "AV" : type === "proforma" ? "PRO" : "FAC";
 
-  // Séries STRICTEMENT indépendantes par type de document :
-  // - Factures de Doit : FAC-001-2026, FAC-002-2026, ...
-  // - Factures Proforma (devis) : PRO-001-2026, PRO-002-2026, ...
-  // - Factures d'Avoir : AV-001-2026, AV-002-2026, ...
+  // Règle de numérotation comptable :
+  // - Série financière commune (Doit + Avoir) : FAC-001-2026, FAC-002-2026, AV-003-2026, FAC-004-2026, ...
+  // - Série devis indépendante (Proforma) : PRO-001-2026, PRO-002-2026, ...
+  const isProformaSeries = type === "proforma";
   let maxSeq = 0;
-  let countInTypeAndYear = 0;
+  let countInSeriesAndYear = 0;
 
   for (const inv of existingInvoices || []) {
     const invType: InvoiceType = inv.invoiceType || "doit";
-    if (invType !== type) continue;
+    const invIsProforma = invType === "proforma";
+    if (invIsProforma !== isProformaSeries) continue;
 
     const invYearMatch = (inv.issueDate || "").match(/^(\d{4})/);
     const numYearMatch = (inv.number || "").match(/\b(20\d{2})\b/);
@@ -41,25 +42,21 @@ export function generateSequentialInvoiceNumber(
       : year;
     if (invYear !== year) continue;
 
-    countInTypeAndYear++;
+    countInSeriesAndYear++;
 
     const seqBeforeYear = (inv.number || "").match(
-      type === "avoir"
-        ? /^(?:AV|AVOIR)-(\d{1,4})-(20\d{2})$/i
-        : type === "proforma"
+      isProformaSeries
         ? /^PRO-(\d{1,4})-(20\d{2})$/i
-        : /^FAC-(\d{1,4})-(20\d{2})$/i
+        : /^(?:FAC|AV|AVOIR)-(\d{1,4})-(20\d{2})$/i
     );
     if (seqBeforeYear && Number(seqBeforeYear[2]) === year) {
       const n = parseInt(seqBeforeYear[1], 10);
       if (!isNaN(n) && n > maxSeq) maxSeq = n;
     } else {
       const seqAfterYear = (inv.number || "").match(
-        type === "avoir"
-          ? /^(?:AV|AVOIR)-(20\d{2})-(\d{1,4})$/i
-          : type === "proforma"
+        isProformaSeries
           ? /^PRO-(20\d{2})-(\d{1,4})$/i
-          : /^FAC-(20\d{2})-(\d{1,4})$/i
+          : /^(?:FAC|AV|AVOIR)-(20\d{2})-(\d{1,4})$/i
       );
       if (seqAfterYear && Number(seqAfterYear[1]) === year) {
         const n = parseInt(seqAfterYear[2], 10);
@@ -68,7 +65,7 @@ export function generateSequentialInvoiceNumber(
     }
   }
 
-  const nextSeq = Math.max(maxSeq, countInTypeAndYear) + 1;
+  const nextSeq = Math.max(maxSeq, countInSeriesAndYear) + 1;
   const padded = String(nextSeq).padStart(3, "0");
   return `${prefix}-${padded}-${year}`;
 }
