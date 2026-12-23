@@ -363,11 +363,10 @@ export default function ClientsPage({
                           <button
                             type="button"
                             onClick={(e) => handleToggleMenu(e, client)}
-                            className={`w-8 h-8 rounded-xl border transition-all duration-150 active:scale-90 flex items-center justify-center gap-0.5 shrink-0 cursor-pointer ${
-                              menuAnchor?.client.id === client.id
-                                ? "bg-[#111522] border-[#111522] text-[#ffdc45]"
-                                : "bg-white border-[#e4e2d9] hover:border-[#111522]/40 text-[#5f6571]"
-                            }`}
+                            className={`w-8 h-8 rounded-xl border transition-all duration-150 active:scale-90 flex items-center justify-center gap-0.5 shrink-0 cursor-pointer ${menuAnchor?.client.id === client.id
+                              ? "bg-[#111522] border-[#111522] text-[#ffdc45]"
+                              : "bg-white border-[#e4e2d9] hover:border-[#111522]/40 text-[#5f6571]"
+                              }`}
                             title="Plus d'actions"
                           >
                             <span className={`w-1 h-1 rounded-full ${menuAnchor?.client.id === client.id ? "bg-[#ffdc45]" : "bg-[#111522]"}`} />

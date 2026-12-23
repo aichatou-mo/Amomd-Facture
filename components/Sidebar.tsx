@@ -229,11 +229,11 @@ export default function Sidebar({
       )}
 
       {showHelpModal && (
-        <div 
+        <div
           className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-[#0c111d]/75 backdrop-blur-sm animate-fade-in"
           onClick={() => setShowHelpModal(false)}
         >
-          <div 
+          <div
             className="bg-[#f8f7f3] rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-[#e8e7e2] space-y-6 animate-scale-up text-left relative"
             onClick={(e) => e.stopPropagation()}
           >
