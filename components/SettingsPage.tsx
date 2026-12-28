@@ -14,6 +14,7 @@ import {
 import { IconCheck, IconClose, IconSearch } from "./Icons";
 import InvoiceLivePreview from "./InvoiceLivePreview";
 import SuccessDialog from "./SuccessDialog";
+import TeamAccessSection from "./TeamAccessSection";
 import { useTranslation, Language } from "@/lib/i18n";
 import { getSettingsExtraLabels } from "@/lib/settings-i18n";
 import { AVAILABLE_LANGUAGES } from "./GlobeLanguageSelector";
@@ -1564,361 +1565,32 @@ export default function SettingsPage({
         {/* TAB 4: ÉQUIPE & ACCÈS — Complet            */}
         {/* =========================================== */}
         {activeTab === "team" && (
-          <div className="space-y-4 animate-fade-in">
-            {/* Header + Invite button (100% mobile-first) */}
-            <div className="bg-white p-4 sm:p-6 rounded-2xl border border-[#e8e7e2] shadow-[0_4px_20px_-4px_rgba(17,21,34,0.04)] overflow-hidden">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-4 border-b border-[#edece6]">
-                <div className="min-w-0">
-                  <h2 className="text-base sm:text-lg font-serif font-medium text-[#111522]">{t.teamAccessTitle || "Équipe & Accès"}</h2>
-                  <p className="text-xs text-[#697080] mt-0.5 break-words">
-                    {S.teamAuthorizedFor(formData.name)}
-                  </p>
-                </div>
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCodeLoginFeedback(null);
-                      setCodeLoginInput("");
-                      setIsCodeLoginModalOpen(true);
-                    }}
-                    className="w-full sm:w-auto min-h-[40px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111522] hover:bg-[#191f30] text-[#ffdc45] text-xs font-bold transition active:scale-95 shadow-sm cursor-pointer"
-                    title={S.testCodeTitle}
-                  >
-                    <span>{S.testCodeBtn}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleOpenInviteModal}
-                    className="w-full sm:w-auto min-h-[40px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-xs font-extrabold transition active:scale-95 shadow-sm cursor-pointer"
-                  >
-                    + {t.inviteMemberBtn || "Inviter un collaborateur"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Bannière de session active de test collaborateur */}
-              {activeCollaboratorSession && (
-                <div className="mb-4 p-3.5 rounded-2xl bg-[#111522] text-white border border-[#ffdc45]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg animate-fade-in">
-                  <div className="flex items-center gap-3">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#ffdc45] animate-ping shrink-0" />
-                    <div className="text-xs">
-                      <span className="text-[#9096a5]">{S.activeSessionLabel} </span>
-                      <strong className="text-[#ffdc45] font-bold">{activeCollaboratorSession.name}</strong>
-                      <span className="text-[#e5e6ea]"> — {activeCollaboratorSession.role}</span>
-                      <span className="ml-2 font-mono text-[10px] px-2 py-0.5 rounded bg-[#191f30] text-[#ffdc45] border border-white/10">
-                        {activeCollaboratorSession.accessCode}
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveCollaboratorSession(null);
-                      showToast("Session collaborateur terminée. Retour au profil Propriétaire.");
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition active:scale-95 cursor-pointer self-start sm:self-auto shrink-0 border border-white/15"
-                  >
-                    {S.endSessionBtn}
-                  </button>
-                </div>
-              )}
-              <div className="space-y-3.5">
-                {teamMembers.map((member) => (
-                  <div
-                    key={member.id}
-                    className="p-4 sm:p-5 bg-[#f8f7f3] border border-[#e8e7e2] rounded-2xl space-y-3 hover:bg-[#f2f0e8]/70 transition shadow-2xs"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className={`w-10 h-10 rounded-xl ${member.avatarBg} text-white font-bold text-sm flex items-center justify-center font-mono shrink-0 shadow-2xs`}>
-                          {member.avatarText}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-extrabold text-[#111522] text-sm">
-                              {member.name}
-                            </span>
-                            {member.isOwner ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#111522] text-[#ffdc45] border border-[#111522]">
-                                {S.ownerBadge}
-                              </span>
-                            ) : (
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${member.status === "Actif"
-                                  ? "bg-[#d9f0df] text-[#285b35] border-[#b9dfc8]"
-                                  : member.status === "Invité"
-                                    ? "bg-[#fff0a6] text-[#453700] border-[#ffe36a]"
-                                    : "bg-rose-50 text-rose-800 border-rose-200"
-                                  }`}
-                              >
-                                {member.role}
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-xs text-[#697080] font-mono break-all sm:truncate block mt-0.5">
-                            {member.email}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Actions statut & suppression */}
-                      <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-                        {member.isOwner ? (
-                          <span className="text-xs font-semibold text-[#453700] bg-[#fff0a6] px-3 py-1 rounded-xl border border-[#ffe36a]">
-                            {S.fullAccessBadge}
-                          </span>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleMemberStatus(member.id)}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 cursor-pointer ${member.status === "Actif"
-                                ? "bg-[#d9f0df] hover:bg-[#b9dfc8] text-[#285b35] border border-[#b9dfc8]"
-                                : "bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300"
-                                }`}
-                            >
-                              {member.status === "Actif" ? S.accessAllowed : S.accessSuspended}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => setMemberToDelete(member)}
-                              className="px-2.5 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 text-xs font-bold transition active:scale-95 cursor-pointer"
-                              title={S.removeMember}
-                            >
-                              {S.removeMember}
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Bannière du Code d'Accès Unique (responsive 360px+) */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 bg-[#111522] text-white rounded-xl text-xs font-mono border border-white/10 shadow-inner">
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="text-[10px] font-extrabold text-[#ffdc45] uppercase tracking-wider shrink-0">
-                          {S.accessCodeLabel}
-                        </span>
-                        <span className="font-extrabold text-[#ffdc45] tracking-wider text-xs sm:text-sm bg-[#191f30] px-2.5 py-1 rounded-lg border border-white/10 select-all break-all">
-                          {member.accessCode || generateAccessCode(activeCompany.shortName || activeCompany.name || "COLLAB")}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 sm:flex items-center gap-1.5 w-full sm:w-auto shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyAccessCode(member.accessCode || "", member.name)}
-                          className="min-h-[36px] px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-[11px] font-bold transition active:scale-95 cursor-pointer border border-white/15 flex items-center justify-center gap-1 shadow-sm"
-                          title={S.copyBtn}
-                        >
-                          <span>{copiedCode === member.accessCode ? S.copiedBtn : S.copyBtn}</span>
-                        </button>
-                        <a
-                          href={`https://wa.me/?text=${encodeURIComponent(`Bonjour ${member.name}, voici votre code d'accès unique pour vous connecter à la plateforme AMOMD FACTURE de ${activeCompany.name} :\nCode d'accès : ${member.accessCode || ""}\nAccédez à la plateforme ici : ${typeof window !== "undefined" ? window.location.origin : "https://amomd-facture.vercel.app"}`)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[36px] px-3 py-1.5 bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] rounded-lg text-[11px] font-bold transition active:scale-95 flex items-center justify-center gap-1 shadow-sm"
-                          title="Partager le code d'accès par WhatsApp au collaborateur"
-                        >
-                          <span>WhatsApp</span>
-                        </a>
-                      </div>
-                    </div>
-
-                    {/* Matrice complète des autorisations accordées par le titulaire */}
-                    <div className="pt-3 border-t border-[#e8e7e2]">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-2.5">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#5f6571]">
-                          {S.permissionsTitle}
-                        </span>
-                        {!member.isOwner && (
-                          <span className="text-[10.5px] text-[#697080]">
-                            {S.permissionsHint}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {[
-                          { key: "canCreateInvoice" as const, label: S.permCreateInvoice },
-                          { key: "canValidatePayment" as const, label: S.permValidatePayment },
-                          { key: "canDeleteInvoice" as const, label: S.permDeleteInvoice },
-                          { key: "canEditSettings" as const, label: S.permEditSettings },
-                          { key: "canManageTeam" as const, label: S.permManageTeam },
-                          { key: "canExport" as const, label: S.permExport },
-                        ].map((perm) => {
-                          const isAllowed = member.isOwner || Boolean(member.permissions?.[perm.key]);
-                          return (
-                            <button
-                              key={perm.key}
-                              type="button"
-                              disabled={member.isOwner}
-                              onClick={() => {
-                                handleTogglePermission(member.id, perm.key);
-                                recordTeamActivity(activeCompany.id, {
-                                  memberId: "owner",
-                                  memberName: activeCompany.signatory || "Titulaire du compte",
-                                  memberRole: "Chef d'entreprise",
-                                  action: isAllowed ? "Permission retirée" : "Permission accordée",
-                                  detail: `${perm.label} → ${member.name}`,
-                                  type: "security",
-                                });
-                              }}
-                              className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-[0.98] flex items-center justify-between gap-2 text-left ${member.isOwner
-                                ? "bg-[#111522] text-white border-[#111522] cursor-default"
-                                : isAllowed
-                                  ? "bg-[#fff0a6] text-[#111522] border-[#ffe36a] hover:bg-[#ffdc45] cursor-pointer"
-                                  : "bg-[#f2f0e8] text-[#697080] border-[#e4e2d9] hover:bg-[#e8e7e2] cursor-pointer"
-                                }`}
-                            >
-                              <span className="truncate">{perm.label}</span>
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                                  member.isOwner
-                                    ? "bg-[#ffdc45] text-[#111522]"
-                                    : isAllowed
-                                    ? "bg-[#111522] text-[#ffdc45]"
-                                    : "bg-white text-[#808392] border border-[#e4e2d9]"
-                                }`}
-                              >
-                                {isAllowed ? S.allowedBadge : S.blockedBadge}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-
-                {teamMembers.filter((m) => !m.isOwner).length === 0 && (
-                  <div className="p-4 rounded-2xl border border-dashed border-[#e4e2d9] bg-[#f8f7f3] text-center">
-                    <p className="text-xs font-semibold text-[#5f6571]">{S.noMembersYet}</p>
-                    <p className="text-[11px] text-[#808392] mt-0.5">
-                      {S.noMembersHint}
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Qui a créé quelle facture */}
-            <div className="bg-white p-4 sm:p-6 rounded-2xl border border-[#e8e7e2] shadow-[0_4px_20px_-4px_rgba(17,21,34,0.04)] overflow-hidden">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 mb-3 border-b border-[#edece6]">
-                <div>
-                  <h3 className="text-sm sm:text-base font-serif font-medium text-[#111522]">
-                    {S.whoCreatedTitle}
-                  </h3>
-                  <p className="text-xs text-[#697080]">
-                    {S.whoCreatedSubtitle(invoices.length)}
-                  </p>
-                </div>
-              </div>
-              {invoices.length === 0 ? (
-                <p className="text-xs text-[#808392] text-center py-6">
-                  {S.noInvoicesYet}
-                </p>
-              ) : (
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
-                  {invoices.slice(0, 20).map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="p-3 rounded-xl bg-[#f8f7f3] border border-[#e8e7e2] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-bold text-[#111522]">{inv.number}</span>
-                          <span className="text-[#5f6571] truncate">{inv.clientName}</span>
-                        </div>
-                        <p className="text-[11px] text-[#697080] mt-0.5">
-                          {S.byLabel} <strong className="text-[#111522]">{inv.createdByName || activeCompany.signatory || "Titulaire du compte"}</strong>
-                          {inv.createdByRole ? ` · ${inv.createdByRole}` : ""}
-                        </p>
-                      </div>
-                      <span className="font-mono font-bold text-[#111522] shrink-0 whitespace-nowrap self-start sm:self-center">
-                        {formatFCFA(inv.netToPay ?? inv.totalTTC ?? 0)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Journal d'activité en temps réel : "Qui fait quoi" */}
-            <div className="bg-white p-4 sm:p-6 rounded-2xl border border-[#e8e7e2] shadow-[0_4px_20px_-4px_rgba(17,21,34,0.04)] overflow-hidden">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 mb-3 border-b border-[#edece6]">
-                <div>
-                  <h3 className="text-sm sm:text-base font-serif font-medium text-[#111522] flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                    <span>{S.activityTitle}</span>
-                  </h3>
-                  <p className="text-xs text-[#697080] mt-0.5">
-                    {S.activitySubtitle}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { id: "all" as const, label: S.filterAll },
-                    { id: "invoice" as const, label: S.filterInvoices },
-                    { id: "payment" as const, label: S.filterPayments },
-                    { id: "security" as const, label: S.filterSecurity },
-                    { id: "settings" as const, label: S.filterSettings },
-                  ].map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setActivityFilter(f.id)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition active:scale-95 cursor-pointer ${
-                        activityFilter === f.id
-                          ? "bg-[#111522] text-[#ffdc45]"
-                          : "bg-[#f2f0e8] text-[#5f6571] hover:bg-[#e8e7e2]"
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {(() => {
-                const visibleLogs =
-                  activityFilter === "all"
-                    ? activityLogs
-                    : activityLogs.filter((l) => l.type === activityFilter);
-                if (visibleLogs.length === 0) {
-                  return (
-                    <p className="text-xs text-[#808392] text-center py-6">
-                      {S.noActivityForFilter}
-                    </p>
-                  );
-                }
-                return (
-                  <div className="space-y-2 max-h-80 overflow-y-auto pr-0.5">
-                    {visibleLogs.map((log) => (
-                      <div
-                        key={log.id}
-                        className="p-3 rounded-xl bg-[#f8f7f3] border border-[#e8e7e2] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-[#111522]">{log.memberName}</span>
-                            <span className="text-[#808392]">·</span>
-                            <span className="font-semibold text-[#111522]">{log.action}</span>
-                          </div>
-                          <p className="text-[11px] text-[#5f6571] break-words mt-0.5">
-                            {log.detail}
-                          </p>
-                        </div>
-                        <span className="font-mono text-[10.5px] text-[#808392] shrink-0 whitespace-nowrap">
-                          {log.time}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
+          <TeamAccessSection
+            activeCompany={activeCompany}
+            companyDisplayName={formData.name}
+            invoices={invoices}
+            teamMembers={teamMembers}
+            activityLogs={activityLogs}
+            activityFilter={activityFilter}
+            setActivityFilter={setActivityFilter}
+            copiedCode={copiedCode}
+            activeCollaboratorSession={activeCollaboratorSession}
+            onEndCollaboratorSession={() => {
+              setActiveCollaboratorSession(null);
+              showToast("Session collaborateur terminée. Retour au profil Propriétaire.");
+            }}
+            onOpenTestCodeModal={() => {
+              setCodeLoginFeedback(null);
+              setCodeLoginInput("");
+              setIsCodeLoginModalOpen(true);
+            }}
+            onOpenInviteModal={handleOpenInviteModal}
+            onCopyAccessCode={handleCopyAccessCode}
+            onToggleMemberStatus={handleToggleMemberStatus}
+            onTogglePermission={handleTogglePermission}
+            onRequestDeleteMember={(member) => setMemberToDelete(member)}
+            generateAccessCode={generateAccessCode}
+          />
         )}
 
       </div>
