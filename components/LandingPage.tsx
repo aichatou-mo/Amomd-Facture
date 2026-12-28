@@ -327,7 +327,7 @@ export default function LandingPage({ onLogin, onGetStarted }: LandingPageProps)
                 chaque paiement. Tout au même endroit.
               </p>
 
-              {/* Animated Hero CTAs */}
+              {/* Animated Hero CTA */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-3.5 mt-7 sm:mt-8">
                 <button
                   type="button"
@@ -339,22 +339,6 @@ export default function LandingPage({ onLogin, onGetStarted }: LandingPageProps)
                   <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#111522] text-[#ffdc45] transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
                     <IconArrowUpRight className="w-3.5 h-3.5" />
                   </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => scrollToSection("apercu-outil")}
-                  className="w-full sm:w-auto px-6 py-3.5 sm:py-4 rounded-full border border-white/25 bg-white/[0.06] hover:bg-white/[0.12] hover:border-[#ffdc45]/60 text-white font-semibold text-sm inline-flex items-center justify-center gap-2.5 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
-                >
-                  <svg
-                    className="w-4 h-4 text-[#ffdc45]"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d="M8 5.14v14l11-7-11-7z" />
-                  </svg>
-                  <span>Découvrir l’outil</span>
                 </button>
               </div>
 

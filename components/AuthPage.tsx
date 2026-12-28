@@ -75,6 +75,13 @@ export default function AuthPage({
     ) {
       return "Connexion au serveur impossible pour le moment. Vérifiez votre connexion Internet et réessayez.";
     }
+    if (
+      lower.includes("error sending confirmation") ||
+      lower.includes("sending email") ||
+      lower.includes("smtp")
+    ) {
+      return "Le serveur d'envoi d'emails (SMTP) a refusé l'envoi de l'email de confirmation. Vérifiez vos paramètres SMTP dans Supabase.";
+    }
     // Ne jamais renvoyer d'erreur interne brute au client
     return "Impossible de finaliser l'authentification. Veuillez vérifier vos informations et réessayer.";
   };
