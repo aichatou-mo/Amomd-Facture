@@ -1,5 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
+
+export const runtime = "nodejs";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { calculateTotals } from "@/lib/money";
 import {
   invoiceUpsertSchema,
   invoiceStatusPatchSchema,
@@ -69,6 +72,69 @@ export async function POST(request: NextRequest) {
     }
 
     const inv = parsed.data;
+
+    // Recalcul d'intégrité OHADA/SYSCOHADA côté serveur (réutilise exactement calculateTotals)
+    const cascadeRates = Array.isArray(inv.cascadeDiscounts)
+      ? inv.cascadeDiscounts.map((s) => s.rate)
+      : [];
+    const r1 = cascadeRates.length > 0 ? cascadeRates[0] : (inv.discountPercent ?? 0);
+    const r2 = cascadeRates.length > 1 ? cascadeRates[1] : (inv.secondDiscountPercent ?? 0);
+    const extraRates = cascadeRates.length > 2 ? cascadeRates.slice(2) : [];
+
+    const serverCalc = calculateTotals(
+      inv.items.map((it) => ({
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        discountPercent: it.discountPercent ?? undefined,
+        reductions: it.reductions,
+      })),
+      r1,
+      inv.taxRate ?? 0,
+      inv.escomptePercent ?? 0,
+      inv.advanceAmount ?? 0,
+      inv.precompteRate ?? inv.isbRate ?? 0,
+      inv.consignationAmount ?? 0,
+      r2,
+      extraRates,
+      inv.transportAmount ?? 0
+    );
+
+    const serverSubtotalHT = serverCalc.rawSubtotalHT;
+    const serverDiscountAmount = serverCalc.discountAmount;
+    const afterCommercial = serverCalc.netCommercial;
+    const serverEscompteAmount = serverCalc.escompteAmount;
+    const serverNetFinancier = serverCalc.netFinancier;
+    const serverAdvance = serverCalc.advanceAmount;
+    const serverTaxableHT = serverCalc.subtotalHT;
+    const safeTaxRate = serverCalc.taxRate;
+    const serverTaxAmount = serverCalc.taxAmount;
+    const serverTotalTTC = serverCalc.totalTTC;
+    const serverPrecompte = serverCalc.precompteAmount;
+    const serverIsb = serverCalc.isbAmount;
+    const serverConsignation = serverCalc.consignationAmount;
+    const serverNetToPay = serverCalc.netToPay;
+
+    // Vérification de cohérence : rejeter une falsification manifeste (tolérance ±5 FCFA pour arrondis)
+    const TOLERANCE = 5;
+    if (
+      Math.abs(inv.subtotalHT - serverSubtotalHT) > TOLERANCE ||
+      Math.abs(inv.totalTTC - serverTotalTTC) > TOLERANCE
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Incohérence détectée dans le calcul des totaux de la facture. Veuillez rafraîchir et réessayer.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // Clamp du montant payé pour éviter un paid_amount absurde supérieur au Net à payer
+    const safePaidAmount = Math.min(
+      Math.max(0, Math.round(inv.paidAmount ?? 0)),
+      serverNetToPay
+    );
+
     const packedItems = [
       ...inv.items,
       {
@@ -114,25 +180,25 @@ export async function POST(request: NextRequest) {
       vendor_number: inv.vendorNumber,
       lti_number: inv.ltiNumber,
       bank_account_ref: inv.bankAccountRef,
-      subtotal_ht: inv.subtotalHT,
+      subtotal_ht: serverSubtotalHT,
       discount_percent: inv.discountPercent ?? null,
-      discount_amount: inv.discountAmount ?? 0,
-      net_commercial: inv.netCommercial ?? 0,
+      discount_amount: serverDiscountAmount,
+      net_commercial: afterCommercial,
       escompte_percent: inv.escomptePercent ?? null,
-      escompte_amount: inv.escompteAmount ?? 0,
-      net_financier: inv.netFinancier ?? 0,
-      advance_amount: inv.advanceAmount ?? 0,
-      taxable_ht: inv.taxableHT ?? 0,
-      tax_rate: inv.taxRate,
-      tax_amount: inv.taxAmount,
-      total_ttc: inv.totalTTC,
+      escompte_amount: serverEscompteAmount,
+      net_financier: serverNetFinancier,
+      advance_amount: serverAdvance,
+      taxable_ht: serverTaxableHT,
+      tax_rate: safeTaxRate,
+      tax_amount: serverTaxAmount,
+      total_ttc: serverTotalTTC,
       precompte_rate: inv.precompteRate ?? null,
-      precompte_amount: inv.precompteAmount ?? 0,
+      precompte_amount: serverPrecompte,
       isb_rate: inv.isbRate ?? null,
-      isb_amount: inv.isbAmount ?? 0,
-      consignation_amount: inv.consignationAmount ?? 0,
-      net_to_pay: inv.netToPay ?? inv.totalTTC,
-      paid_amount: inv.paidAmount,
+      isb_amount: serverIsb,
+      consignation_amount: serverConsignation,
+      net_to_pay: serverNetToPay,
+      paid_amount: safePaidAmount,
       payment_method: inv.paymentMethod,
       payment_detail: inv.paymentDetail,
       items: packedItems,

@@ -97,26 +97,9 @@ export function generateAccessCode(prefix: string = "AMF"): string {
   return `${clean}-${num1}-${num2}`;
 }
 
-function getOrCreateOwnerAccessCode(company: CompanyProfile): string {
-  const ownerPrefix =
-    (company.shortName || company.name || "SARL")
-      .replace(/[^a-zA-Z0-9]/g, "")
-      .substring(0, 4)
-      .toUpperCase() || "SARL";
-  // Code déterministe basé sur l'identifiant unique de l'entreprise (stable après F5, déconnexion/reconnexion et multi-appareils)
-  const seed = `${company.id || "default"}:${ownerPrefix}`;
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) % 9000;
-  }
-  const digits = String(1000 + Math.abs(hash)).slice(0, 4);
-  return `MASTER-${ownerPrefix}-${digits}`;
-}
-
 function buildDefaultTeam(company: CompanyProfile): TeamMember[] {
   const ownerName = company.signatory || company.name || "Titulaire du compte";
   const initials = (company.shortName || company.name || "PR").substring(0, 2).toUpperCase();
-  const ownerCode = getOrCreateOwnerAccessCode(company);
   return [
     {
       id: "owner-tenant",
@@ -128,7 +111,7 @@ function buildDefaultTeam(company: CompanyProfile): TeamMember[] {
       avatarText: initials,
       lastActive: "En ligne maintenant",
       isOwner: true,
-      accessCode: ownerCode,
+      // Le propriétaire s'authentifie exclusivement via Supabase Auth (jamais de code maître prédictible)
       permissions: {
         canCreateInvoice: true,
         canDeleteInvoice: true,
@@ -782,7 +765,8 @@ export default function SettingsPage({
       inviteAccessCode ||
       generateAccessCode(activeCompany.shortName || activeCompany.name || "COLLAB");
 
-    // Tentative de persistance serveur sécurisée (/api/team — code haché scrypt)
+    // Persistance serveur sécurisée (/api/team — code haché scrypt)
+    let savedOnServer = false;
     try {
       const res = await fetch("/api/team", {
         method: "POST",
@@ -801,9 +785,17 @@ export default function SettingsPage({
         const data = await res.json();
         if (data?.member?.id) createdId = String(data.member.id);
         if (data?.oneTimeAccessCode) finalCode = String(data.oneTimeAccessCode);
+        savedOnServer = true;
+      } else if (process.env.NODE_ENV === "production") {
+        const errData = await res.json().catch(() => null);
+        showToast(`❌ ${errData?.error || "Impossible d'inviter ce collaborateur pour le moment."}`);
+        return;
       }
     } catch {
-      // Fallback localStorage si table non migrée ou hors-ligne
+      if (process.env.NODE_ENV === "production") {
+        showToast("❌ Connexion au serveur impossible. Veuillez réessayer.");
+        return;
+      }
     }
 
     const newMember: TeamMember = {
@@ -815,7 +807,7 @@ export default function SettingsPage({
       avatarBg: "bg-[#111522]",
       avatarText: trimmedName.substring(0, 2).toUpperCase(),
       lastActive: "Code d'accès actif",
-      accessCode: finalCode,
+      accessCode: savedOnServer && process.env.NODE_ENV === "production" ? undefined : finalCode,
       permissions: defaultPerms,
     };
     setTeamMembers((prev) => [...prev, newMember]);
@@ -945,7 +937,16 @@ export default function SettingsPage({
       // Fallback local si hors-ligne ou table Supabase non migrée
     }
 
-    // 2. Fallback local (uniquement si l'API serveur est indisponible / non migrée)
+    // En production, aucun fallback local sur des codes en clair n'est autorisé.
+    if (process.env.NODE_ENV === "production") {
+      setCodeLoginFeedback({
+        success: false,
+        message: "❌ Vérification serveur indisponible. Veuillez réessayer dans un instant.",
+      });
+      return;
+    }
+
+    // 2. Fallback local (strictement réservé au mode développement local hors-ligne)
     const found = teamMembers.find(
       (m) => (m.accessCode || "").toUpperCase() === raw
     );

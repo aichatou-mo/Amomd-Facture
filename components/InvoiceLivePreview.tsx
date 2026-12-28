@@ -3,7 +3,6 @@
 import React from "react";
 import { Invoice, InvoiceItem, CompanyProfile, InvoiceType, PaymentMethodType, CascadeDiscountStep } from "@/lib/mock-data";
 import { formatFCFA, formatDateFR, numberToFrenchWords, computeLineTotals } from "@/lib/money";
-import { useTranslation } from "@/lib/i18n";
 import { getInvoiceDocLabels } from "@/lib/invoice-i18n";
 
 interface InvoiceLivePreviewProps {
@@ -28,8 +27,8 @@ export default function InvoiceLivePreview({
   isCompact = false,
   templateId,
 }: InvoiceLivePreviewProps) {
-  const { lang } = useTranslation();
-  const L = getInvoiceDocLabels(lang);
+  // La facture reste toujours en français (espace OHADA) quelle que soit la langue de l'interface
+  const L = getInvoiceDocLabels("fr");
 
   const activeCompany: CompanyProfile = propCompany || invoice.company || {
     id: "comp-empty",

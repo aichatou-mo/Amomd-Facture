@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+
+export const runtime = "nodejs";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { isSameOriginRequest, sanitizeApiError } from "@/lib/validation";
@@ -160,6 +162,21 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
+
+    // Vérification explicite que l'entreprise cible appartient bien à l'utilisateur authentifié
+    const { data: ownedCompany, error: compErr } = await supabase
+      .from("companies")
+      .select("id")
+      .eq("id", data.companyId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (compErr || !ownedCompany) {
+      return NextResponse.json(
+        { error: "Entreprise introuvable ou accès refusé." },
+        { status: 403 }
+      );
+    }
+
     const rawCode = generateSecureAccessCode(data.companyPrefix || "AMF");
     const codeHash = hashAccessCode(rawCode);
     const codeHint = maskAccessCodeHint(rawCode);
@@ -229,6 +246,18 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   if (!isSameOriginRequest(request)) {
     return NextResponse.json({ error: "Origine non autorisée." }, { status: 403 });
+  }
+
+  const ip = getClientIp(request);
+  const ipLimit = await checkRateLimit(`team-patch:${ip}`, {
+    limit: 30,
+    windowMs: 60_000,
+  });
+  if (!ipLimit.allowed) {
+    return NextResponse.json(
+      { error: "Trop de requêtes. Veuillez patienter." },
+      { status: 429, headers: buildRateLimitHeaders(ipLimit) }
+    );
   }
 
   try {
@@ -324,6 +353,18 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   if (!isSameOriginRequest(request)) {
     return NextResponse.json({ error: "Origine non autorisée." }, { status: 403 });
+  }
+
+  const ip = getClientIp(request);
+  const ipLimit = await checkRateLimit(`team-delete:${ip}`, {
+    limit: 20,
+    windowMs: 60_000,
+  });
+  if (!ipLimit.allowed) {
+    return NextResponse.json(
+      { error: "Trop de requêtes. Veuillez patienter." },
+      { status: 429, headers: buildRateLimitHeaders(ipLimit) }
+    );
   }
 
   try {

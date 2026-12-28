@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+
+export const runtime = "nodejs";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { isSameOriginRequest, sanitizeApiError } from "@/lib/validation";

@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+
+export const runtime = "nodejs";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import {
   clientUpsertSchema,

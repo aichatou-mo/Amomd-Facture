@@ -7,7 +7,7 @@ import {
 } from "@/lib/rate-limit";
 
 // Liste blanche stricte (politique de refus par défaut / deny-by-default)
-const PUBLIC_PATHS = new Set(["/", "/auth/callback", "/reset-password"]);
+const PUBLIC_PATHS = new Set(["/", "/auth/callback", "/reset-password", "/api/health"]);
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
