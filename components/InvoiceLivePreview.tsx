@@ -3,6 +3,8 @@
 import React from "react";
 import { Invoice, InvoiceItem, CompanyProfile, InvoiceType, PaymentMethodType, CascadeDiscountStep } from "@/lib/mock-data";
 import { formatFCFA, formatDateFR, numberToFrenchWords, computeLineTotals } from "@/lib/money";
+import { useTranslation } from "@/lib/i18n";
+import { getInvoiceDocLabels } from "@/lib/invoice-i18n";
 
 interface InvoiceLivePreviewProps {
   invoice: Partial<Invoice>;
@@ -26,6 +28,9 @@ export default function InvoiceLivePreview({
   isCompact = false,
   templateId,
 }: InvoiceLivePreviewProps) {
+  const { lang } = useTranslation();
+  const L = getInvoiceDocLabels(lang);
+
   const activeCompany: CompanyProfile = propCompany || invoice.company || {
     id: "comp-empty",
     name: companyName || "Mon Entreprise",
@@ -45,7 +50,7 @@ export default function InvoiceLivePreview({
 
   const invoiceType: InvoiceType = invoice.invoiceType || "doit";
   const number = invoice.number || "FAC-2026-0001";
-  const clientName = invoice.clientName || "CLIENT DESTINATAIRE";
+  const clientName = invoice.clientName || L.clientRecipient;
   const clientContactPerson = (invoice as any).clientContactPerson || "";
   const clientNif = (invoice as any).clientNif || "";
   const clientPhone = invoice.clientPhone || "";
@@ -55,6 +60,34 @@ export default function InvoiceLivePreview({
   const issueDate = invoice.issueDate || new Date().toISOString().split("T")[0];
   const dueDate = invoice.dueDate || "";
   const object = invoice.object || "";
+
+  // Références Bon de Commande / Marché / Livraison / Avoir / Proforma
+  const poNumber = (invoice.poNumber || "").trim();
+  const contractNumber = (invoice.contractNumber || "").trim();
+  const vendorNumber = (invoice.vendorNumber || "").trim();
+  const ltiNumber = (invoice.ltiNumber || "").trim();
+  const originalInvoiceRef = (invoice.originalInvoiceRef || "").trim();
+  const avoirReason = (invoice.avoirReason || "").trim();
+  const proformaValidityDays =
+    invoiceType === "proforma" && invoice.proformaValidityDays
+      ? invoice.proformaValidityDays
+      : undefined;
+
+  const orderRefs: Array<{ label: string; value: string }> = [
+    ...(poNumber ? [{ label: L.poRef, value: poNumber }] : []),
+    ...(contractNumber ? [{ label: L.contractRef, value: contractNumber }] : []),
+    ...(vendorNumber ? [{ label: L.vendorRef, value: vendorNumber }] : []),
+    ...(ltiNumber ? [{ label: L.ltiRef, value: ltiNumber }] : []),
+    ...(invoiceType === "avoir" && originalInvoiceRef
+      ? [{ label: L.origInvoiceRef, value: originalInvoiceRef }]
+      : []),
+    ...(invoiceType === "avoir" && avoirReason
+      ? [{ label: L.avoirReasonRef, value: avoirReason }]
+      : []),
+    ...(proformaValidityDays
+      ? [{ label: L.validityRef, value: `${proformaValidityDays} ${L.daysSuffix}` }]
+      : []),
+  ];
 
   const items =
     invoice.items && invoice.items.length > 0
@@ -161,17 +194,45 @@ export default function InvoiceLivePreview({
 
   const docTitle =
     invoiceType === "avoir"
-      ? "FACTURE D'AVOIR"
+      ? L.docAvoir
       : invoiceType === "proforma"
-      ? "FACTURE PROFORMA"
-      : "FACTURE";
+      ? L.docProforma
+      : L.docDoit;
 
   const netLabel =
     invoiceType === "avoir"
-      ? "NET À DÉDUIRE :"
+      ? L.netAvoir
       : invoiceType === "proforma"
-      ? "TOTAL ESTIMÉ :"
-      : "NET À PAYER :";
+      ? L.netProforma
+      : L.netDoit;
+
+  const renderOrderRefsBlock = (variant: "standard" | "minimal" = "standard") => {
+    if (orderRefs.length === 0) return null;
+    if (variant === "minimal") {
+      return (
+        <div className="py-2 text-[10px] sm:text-[10.5px] border-b border-dashed border-slate-400 space-y-0.5">
+          {orderRefs.map((ref) => (
+            <div key={ref.label} className="flex justify-between gap-2">
+              <span className="text-slate-600 shrink-0">{ref.label}</span>
+              <span className="font-bold text-slate-950 text-right break-all">{ref.value}</span>
+            </div>
+          ))}
+        </div>
+      );
+    }
+    return (
+      <div className="p-2.5 sm:p-3 bg-slate-50 rounded-lg border border-slate-200">
+        <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[9.5px] sm:text-[11px]">
+          {orderRefs.map((ref) => (
+            <div key={ref.label} className="flex flex-wrap items-baseline justify-between sm:justify-start gap-x-1.5 min-w-0">
+              <span className="text-slate-500 font-semibold whitespace-nowrap">{ref.label} :</span>
+              <span className="font-mono font-bold text-slate-950 break-all">{ref.value}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   // Helper : rendu des lignes d'articles + leurs réductions en cascade directement sous chaque ligne
   const renderTableItemRows = (
@@ -215,8 +276,8 @@ export default function InvoiceLivePreview({
                     className={`py-1 pl-4 pr-2 ${cellBorder} text-slate-600 italic`}
                   >
                     {red.type === "escompte"
-                      ? `Escompte (${red.rate}%)`
-                      : `Remise (${red.rate}%)`}
+                      ? `${L.cashDiscount} (${red.rate}%)`
+                      : `${L.discount} (${red.rate}%)`}
                   </td>
                   <td className="py-1 px-2 text-right font-mono text-slate-700 whitespace-nowrap">
                     - {formatFCFA(red.amount)}
@@ -227,7 +288,7 @@ export default function InvoiceLivePreview({
                     colSpan={3}
                     className={`py-1 pl-4 pr-2 ${cellBorder} font-bold text-slate-900`}
                   >
-                    {red.type === "escompte" ? "Net financier" : "Net commercial"}
+                    {red.type === "escompte" ? L.netFinancial : L.netCommercial}
                   </td>
                   <td className="py-1 px-2 text-right font-mono font-bold text-slate-950 whitespace-nowrap">
                     {formatFCFA(red.netAfter)}
@@ -249,20 +310,17 @@ export default function InvoiceLivePreview({
       divider?: boolean;
     }> = [];
 
-    rows.push({ label: "Brut HT :", value: formatFCFA(rawSubtotalHT) });
+    rows.push({ label: L.grossHT, value: formatFCFA(rawSubtotalHT) });
 
     // Remises globales en cascade (1ère, 2ème, 3ème...)
     cascadeSteps.forEach((step, idx) => {
       const isLast = idx === cascadeSteps.length - 1;
       rows.push({
-        label:
-          cascadeSteps.length === 1
-            ? `Remise (${step.rate}%) :`
-            : `${idx + 1}${idx === 0 ? "ère" : "ème"} Remise (${step.rate}%) :`,
+        label: L.discountStepLabel(idx, cascadeSteps.length, step.rate),
         value: `- ${formatFCFA(step.amount)}`,
       });
       rows.push({
-        label: isLast ? "Net commercial :" : `${idx + 1}er Net commercial :`,
+        label: isLast ? `${L.netCommercial} :` : L.netCommercialPrefix(idx + 1),
         value: formatFCFA(step.netAfter),
         bold: true,
       });
@@ -270,18 +328,18 @@ export default function InvoiceLivePreview({
 
     if (transportAmount > 0) {
       rows.push({
-        label: "Transport :",
+        label: L.transport,
         value: `+ ${formatFCFA(transportAmount)}`,
       });
     }
 
     if (escompteAmount > 0) {
       rows.push({
-        label: `Escompte (${escomptePercent}%) :`,
+        label: `${L.cashDiscount} (${escomptePercent}%) :`,
         value: `- ${formatFCFA(escompteAmount)}`,
       });
       rows.push({
-        label: "Net financier :",
+        label: `${L.netFinancial} :`,
         value: formatFCFA(netFinancier),
         bold: true,
       });
@@ -289,14 +347,14 @@ export default function InvoiceLivePreview({
 
     if (advanceAmount > 0) {
       rows.push({
-        label: "Avance :",
+        label: L.advance,
         value: `- ${formatFCFA(advanceAmount)}`,
       });
     }
 
     if (discountAmount > 0 || transportAmount > 0 || escompteAmount > 0 || advanceAmount > 0) {
       rows.push({
-        label: "Montant HT :",
+        label: L.taxableHT,
         value: formatFCFA(taxableHT),
         bold: true,
         divider: true,
@@ -304,12 +362,12 @@ export default function InvoiceLivePreview({
     }
 
     rows.push({
-      label: `TVA (${taxRate}%) :`,
+      label: `${L.vat} (${taxRate}%) :`,
       value: taxAmount > 0 ? `+ ${formatFCFA(taxAmount)}` : "0 FCFA",
     });
 
     rows.push({
-      label: "Montant TTC :",
+      label: L.totalTTC,
       value: formatFCFA(totalTTC),
       bold: true,
       divider: true,
@@ -317,14 +375,14 @@ export default function InvoiceLivePreview({
 
     if (precompteAmount > 0) {
       rows.push({
-        label: `Précompte (${precompteRate}%) :`,
+        label: `${L.withholding} (${precompteRate}%) :`,
         value: `- ${formatFCFA(precompteAmount)}`,
       });
     }
 
     if (consignationAmount > 0) {
       rows.push({
-        label: "Consignation :",
+        label: L.deposit,
         value: `+ ${formatFCFA(consignationAmount)}`,
       });
     }
@@ -337,7 +395,7 @@ export default function InvoiceLivePreview({
   const renderSignatureZone = () => (
     <div className="text-right w-full sm:w-auto flex flex-col items-end">
       <p className="text-[10px] sm:text-xs font-bold text-slate-900 underline underline-offset-4">
-        Signature &amp; Cachet
+        {L.signatureStamp}
       </p>
       <div className={isCompact ? "h-10 w-32" : "h-14 w-40"} />
     </div>
@@ -347,12 +405,12 @@ export default function InvoiceLivePreview({
   const renderSaasFooter = () => (
     <div className="mt-3 pt-2.5 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-1 text-[8.5px] sm:text-[9.5px] text-slate-500">
       <span>
-        Facture générée via{" "}
+        {L.generatedVia}{" "}
         <strong className="font-bold text-slate-900 tracking-tight">AMOMD Facture</strong>
-        {" "}— Solution SaaS de facturation professionnelle
+        {" "}{L.saasTagline}
       </span>
       <span className="font-mono text-[8.5px] text-slate-400">
-        Propulsé par AMOMD Facture
+        {L.poweredBy}
       </span>
     </div>
   );
@@ -362,10 +420,10 @@ export default function InvoiceLivePreview({
       <p className="text-slate-900 leading-snug break-words">
         <span className="font-bold underline">
           {invoiceType === "avoir"
-            ? "Arrêtée la présente facture d'avoir à la somme de :"
+            ? L.arreteAvoir
             : invoiceType === "proforma"
-            ? "Arrêtée la présente facture proforma à la somme estimative de :"
-            : "Arrêtée la présente facture à la somme de :"}
+            ? L.arreteProforma
+            : L.arreteDoit}
         </span>{" "}
         <span className="font-semibold capitalize">{wordsAmount}</span>{" "}
         <strong className="font-mono font-bold whitespace-nowrap">
@@ -436,23 +494,23 @@ export default function InvoiceLivePreview({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="p-2.5 sm:p-3.5 bg-slate-50 rounded-lg border-l-4 border-slate-900 space-y-0.5 text-[10px] sm:text-xs">
               <span className="text-[8.5px] uppercase font-bold text-slate-500 block tracking-wider">
-                ÉMETTEUR
+                {L.issuer}
               </span>
               <p className="font-extrabold text-slate-900">{activeCompany.name}</p>
               {locationLine && <p className="text-slate-700 break-words">{locationLine}</p>}
               {(activeCompany.phone || activeCompany.email) && (
                 <p className="text-slate-700 font-mono break-all">
-                  {[activeCompany.phone ? `Tél : ${activeCompany.phone}` : "", activeCompany.email].filter(Boolean).join(" · ")}
+                  {[activeCompany.phone ? `${L.tel} : ${activeCompany.phone}` : "", activeCompany.email].filter(Boolean).join(" · ")}
                 </p>
               )}
             </div>
 
             <div className="p-2.5 sm:p-3.5 bg-slate-50 rounded-lg border border-slate-200 space-y-0.5 text-[10px] sm:text-xs">
               <span className="text-[8.5px] uppercase font-bold text-slate-500 block tracking-wider">
-                CLIENT DESTINATAIRE
+                {L.clientRecipient}
               </span>
               <p className="font-extrabold text-slate-900 uppercase font-mono break-words">{clientName}</p>
-              {clientContactPerson && <p className="text-slate-700">Contact : <strong>{clientContactPerson}</strong></p>}
+              {clientContactPerson && <p className="text-slate-700">{L.contact} : <strong>{clientContactPerson}</strong></p>}
               {(clientPhone || clientEmail || clientNif) && (
                 <p className="text-slate-700 font-mono break-all">
                   {[clientNif ? `NIF : ${clientNif}` : "", clientPhone, clientEmail].filter(Boolean).join(" · ")}
@@ -461,19 +519,21 @@ export default function InvoiceLivePreview({
               {(clientAddress || clientCity) && (
                 <p className="text-slate-600 break-words">{[clientAddress, clientCity].filter(Boolean).join(", ")}</p>
               )}
-              {object && <p className="text-slate-600 italic break-words">Objet : {object}</p>}
+              {object && <p className="text-slate-600 italic break-words">{L.subject} : {object}</p>}
             </div>
           </div>
+
+          {renderOrderRefsBlock("standard")}
 
           {/* Tableau 100% mobile-fit sans coupure horizontale */}
           <div className="rounded-lg overflow-hidden border border-slate-300 w-full">
             <table className="w-full table-fixed text-left border-collapse text-[10px] sm:text-xs">
               <thead>
                 <tr className="bg-slate-900 text-white font-bold">
-                  <th className="py-1.5 px-2 w-[42%]">Désignation</th>
-                  <th className="py-1.5 px-1 text-center w-[12%]">Qté</th>
-                  <th className="py-1.5 px-1.5 text-right w-[22%]">P.U. HT</th>
-                  <th className="py-1.5 px-2 text-right w-[24%]">Total HT</th>
+                  <th className="py-1.5 px-2 w-[42%]">{L.designation}</th>
+                  <th className="py-1.5 px-1 text-center w-[12%]">{L.qty}</th>
+                  <th className="py-1.5 px-1.5 text-right w-[22%]">{L.unitPriceHT}</th>
+                  <th className="py-1.5 px-2 text-right w-[24%]">{L.totalHT}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white">
@@ -507,8 +567,8 @@ export default function InvoiceLivePreview({
 
           <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between pt-2 border-t border-slate-200 gap-3">
             <div className="text-[9.5px] text-slate-600 space-y-0.5">
-              <p>Document établi selon les normes comptables OHADA / UEMOA.</p>
-              <p>Échéance : {dueDate ? formatDateFR(dueDate) : "À réception"}</p>
+              <p>{L.ohadaNotice}</p>
+              <p>{L.dueDate} : {dueDate ? formatDateFR(dueDate) : L.atReceipt}</p>
             </div>
             {renderSignatureZone()}
           </div>
@@ -551,7 +611,7 @@ export default function InvoiceLivePreview({
           <div className="grid grid-cols-2 sm:grid-cols-1 gap-3 text-[9.5px] sm:text-[10px] text-slate-300">
             <div className="space-y-0.5 min-w-0">
               <span className="text-[8.5px] uppercase font-bold tracking-widest text-white block">
-                Émetteur
+                {L.issuer}
               </span>
               {activeCompany.rccm && <p className="font-mono break-all">RCCM : {activeCompany.rccm}</p>}
               {activeCompany.nif && <p className="font-mono break-all">NIF : {activeCompany.nif}</p>}
@@ -562,7 +622,7 @@ export default function InvoiceLivePreview({
 
             <div className="space-y-0.5 min-w-0">
               <span className="text-[8.5px] uppercase font-bold tracking-widest text-white block">
-                Facturé à
+                {L.billedTo}
               </span>
               <p className="text-[11px] font-bold text-white uppercase font-mono break-words">{clientName}</p>
               {clientContactPerson && <p className="break-words">{clientContactPerson}</p>}
@@ -587,26 +647,28 @@ export default function InvoiceLivePreview({
               <span className="text-sm sm:text-lg font-black font-mono text-slate-950 break-all">{number}</span>
             </div>
             <div className="text-right text-[9.5px] sm:text-[11px] text-slate-600 shrink-0">
-              <p>Émise le <strong className="font-mono text-slate-900">{formatDateFR(issueDate)}</strong></p>
-              <p>Échéance : <strong className="font-mono text-slate-900">{dueDate ? formatDateFR(dueDate) : "À réception"}</strong></p>
+              <p>{L.issuedOn} <strong className="font-mono text-slate-900">{formatDateFR(issueDate)}</strong></p>
+              <p>{L.dueDate} : <strong className="font-mono text-slate-900">{dueDate ? formatDateFR(dueDate) : L.atReceipt}</strong></p>
             </div>
           </div>
 
           {object && (
             <p className="text-[10.5px] sm:text-xs text-slate-800 break-words">
-              <span className="font-bold">Objet : </span>
+              <span className="font-bold">{L.subject} : </span>
               <span className="italic">{object}</span>
             </p>
           )}
+
+          {renderOrderRefsBlock("standard")}
 
           <div className="rounded-lg border border-slate-300 overflow-hidden w-full">
             <table className="w-full table-fixed text-left border-collapse text-[10px] sm:text-xs">
               <thead>
                 <tr className="bg-slate-900 text-white font-bold">
-                  <th className="py-1.5 px-2 w-[42%]">Désignation</th>
-                  <th className="py-1.5 px-1 text-center w-[12%]">Qté</th>
-                  <th className="py-1.5 px-1.5 text-right w-[22%]">P.U. HT</th>
-                  <th className="py-1.5 px-2 text-right w-[24%]">Total HT</th>
+                  <th className="py-1.5 px-2 w-[42%]">{L.designation}</th>
+                  <th className="py-1.5 px-1 text-center w-[12%]">{L.qty}</th>
+                  <th className="py-1.5 px-1.5 text-right w-[22%]">{L.unitPriceHT}</th>
+                  <th className="py-1.5 px-2 text-right w-[24%]">{L.totalHT}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -638,7 +700,7 @@ export default function InvoiceLivePreview({
           {renderLegalMentions()}
 
           <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between pt-2 border-t border-slate-200 gap-3">
-            <p className="text-[9.5px] text-slate-600">Normes Comptables OHADA / UEMOA</p>
+            <p className="text-[9.5px] text-slate-600">{L.ohadaNotice}</p>
             {renderSignatureZone()}
           </div>
           {renderSaasFooter()}
@@ -668,7 +730,7 @@ export default function InvoiceLivePreview({
             {activeCompany.name}
           </h1>
           {locationLine && <p className="text-[10px] text-slate-600 mt-0.5 break-words">{locationLine}</p>}
-          {activeCompany.phone && <p className="text-[10px] text-slate-600">Tél : {activeCompany.phone}</p>}
+          {activeCompany.phone && <p className="text-[10px] text-slate-600">{L.tel} : {activeCompany.phone}</p>}
           {activeCompany.email && <p className="text-[10px] text-slate-600 break-all">{activeCompany.email}</p>}
           {(activeCompany.rccm || activeCompany.nif) && (
             <p className="text-[10px] text-slate-600">
@@ -686,20 +748,22 @@ export default function InvoiceLivePreview({
             <span className="font-bold text-slate-950">{number}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-slate-600">Date</span>
+            <span className="text-slate-600">{L.date}</span>
             <span>{formatDateFR(issueDate)}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-slate-600">Client</span>
+            <span className="text-slate-600">{L.client}</span>
             <span className="font-bold text-right break-words">{clientName}</span>
           </div>
           {object && (
             <div className="flex justify-between gap-2">
-              <span className="text-slate-600 shrink-0">Objet</span>
+              <span className="text-slate-600 shrink-0">{L.subject}</span>
               <span className="text-right break-words">{object}</span>
             </div>
           )}
         </div>
+
+        {renderOrderRefsBlock("minimal")}
 
         {/* Articles avec réductions commerciales/financières détaillées sous chaque ligne */}
         <div className="py-2.5 border-b border-dashed border-slate-400 space-y-2.5">
@@ -722,14 +786,14 @@ export default function InvoiceLivePreview({
                       <div className="flex justify-between text-[10px] text-slate-600 pl-2 gap-2">
                         <span>
                           {red.type === "escompte"
-                            ? `Escompte (${red.rate}%)`
-                            : `Remise (${red.rate}%)`}
+                            ? `${L.cashDiscount} (${red.rate}%)`
+                            : `${L.discount} (${red.rate}%)`}
                         </span>
                         <span className="whitespace-nowrap">- {formatFCFA(red.amount)}</span>
                       </div>
                       <div className="flex justify-between text-[10px] font-bold text-slate-950 pl-2 gap-2">
                         <span>
-                          {red.type === "escompte" ? "Net financier" : "Net commercial"}
+                          {red.type === "escompte" ? L.netFinancial : L.netCommercial}
                         </span>
                         <span className="whitespace-nowrap">{formatFCFA(red.netAfter)}</span>
                       </div>
@@ -761,22 +825,26 @@ export default function InvoiceLivePreview({
 
         {/* Arrêté en toutes lettres SOUS le total */}
         <p className="py-2.5 text-[10px] text-slate-900 leading-snug border-b border-dashed border-slate-400 break-words">
-          Arrêtée la présente facture à la somme de{" "}
+          {invoiceType === "avoir"
+            ? L.arreteAvoir
+            : invoiceType === "proforma"
+            ? L.arreteProforma
+            : L.arreteDoit}{" "}
           <span className="font-bold capitalize">{wordsAmount}</span>{" "}
           ({netToPay.toLocaleString("fr-FR")}) FCFA
         </p>
 
         {/* Pied & Signature */}
         <div className="pt-3 text-center text-[10px] text-slate-700 space-y-2">
-          <p className="font-bold text-slate-900 tracking-widest">*** MERCI DE VOTRE CONFIANCE ***</p>
+          <p className="font-bold text-slate-900 tracking-widest">{L.thankYou}</p>
           <div className="pt-2">
             <p className="text-[10px] font-bold text-slate-900 underline underline-offset-4">
-              Signature &amp; Cachet
+              {L.signatureStamp}
             </p>
             <div className="h-12" />
           </div>
           <div className="pt-2.5 border-t border-dashed border-slate-300 text-[8.5px] text-slate-500 font-sans">
-            Facture générée via <strong className="font-bold text-slate-900">AMOMD Facture</strong> — Solution SaaS de facturation
+            {L.generatedVia} <strong className="font-bold text-slate-900">AMOMD Facture</strong> {L.saasTagline}
           </div>
         </div>
       </div>
@@ -830,7 +898,7 @@ export default function InvoiceLivePreview({
           )}
           {(activeCompany.phone || activeCompany.email) && (
             <p className="text-[8.5px] sm:text-[10px] text-slate-800 mt-0.5 break-all">
-              {[activeCompany.phone ? `Tél : ${activeCompany.phone}` : "", activeCompany.email].filter(Boolean).join(" · ")}
+              {[activeCompany.phone ? `${L.tel} : ${activeCompany.phone}` : "", activeCompany.email].filter(Boolean).join(" · ")}
             </p>
           )}
           {locationLine && (
@@ -839,14 +907,14 @@ export default function InvoiceLivePreview({
         </div>
 
         {/* Cartouche Numéro & Date */}
-        <div className="w-20 sm:w-32 p-1.5 sm:p-2 rounded-lg border border-slate-300 bg-slate-50 text-center shrink-0">
+        <div className="min-w-[96px] w-auto max-w-[140px] sm:min-w-[132px] sm:max-w-[180px] px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-slate-300 bg-slate-50 text-center shrink-0">
           <span className="text-[7.5px] sm:text-[8.5px] font-black uppercase tracking-wider text-slate-600 block">
             {docTitle}
           </span>
-          <span className="text-[9.5px] sm:text-[11px] font-mono font-black text-slate-950 block mt-0.5 break-all">
+          <span className="text-[9.5px] sm:text-[11px] font-mono font-black text-slate-950 block mt-0.5 whitespace-nowrap">
             {number}
           </span>
-          <span className="text-[8px] sm:text-[9px] text-slate-600 block mt-0.5">
+          <span className="text-[8px] sm:text-[9px] text-slate-600 block mt-0.5 whitespace-nowrap">
             {formatDateFR(issueDate)}
           </span>
         </div>
@@ -856,11 +924,11 @@ export default function InvoiceLivePreview({
       <div className="p-2.5 sm:p-3.5 bg-slate-50 rounded-lg border border-slate-300 space-y-1 text-[10px] sm:text-xs">
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
           <div className="break-words">
-            <span className="font-extrabold text-slate-900 underline underline-offset-4">DOIT :</span>
+            <span className="font-extrabold text-slate-900 underline underline-offset-4">{L.doitLabel}</span>
             <span className="font-black text-slate-950 uppercase font-mono ml-1.5">{clientName}</span>
             {clientContactPerson && (
               <span className="text-slate-700 block sm:inline sm:ml-2">
-                (Attn : <strong>{clientContactPerson}</strong>)
+                ({L.attn} : <strong>{clientContactPerson}</strong>)
               </span>
             )}
           </div>
@@ -873,27 +941,29 @@ export default function InvoiceLivePreview({
         {(clientPhone || clientEmail || clientNif) && (
           <div className="text-[9.5px] sm:text-[10px] text-slate-700 flex flex-wrap gap-x-3 gap-y-0.5 font-mono">
             {clientNif && <span>NIF : <strong>{clientNif}</strong></span>}
-            {clientPhone && <span>Tél : {clientPhone}</span>}
-            {clientEmail && <span className="break-all">Email : {clientEmail}</span>}
+            {clientPhone && <span>{L.tel} : {clientPhone}</span>}
+            {clientEmail && <span className="break-all">{L.email} : {clientEmail}</span>}
           </div>
         )}
         {object && (
           <div className="pt-1 border-t border-slate-200 text-[10px] sm:text-xs break-words">
-            <span className="font-bold text-slate-900">Objet : </span>
+            <span className="font-bold text-slate-900">{L.subject} : </span>
             <span className="text-slate-800 italic">{object}</span>
           </div>
         )}
       </div>
+
+      {renderOrderRefsBlock("standard")}
 
       {/* Tableau Standard OHADA — 100% visible sur 360px sans scroll horizontal */}
       <div className="rounded-lg overflow-hidden border border-slate-400 w-full">
         <table className="w-full table-fixed text-left border-collapse text-[10px] sm:text-xs">
           <thead>
             <tr className="bg-slate-100 border-b border-slate-400 text-slate-950 font-extrabold">
-              <th className="py-1.5 px-2 border-r border-slate-300 w-[42%]">Désignation</th>
-              <th className="py-1.5 px-1 text-center border-r border-slate-300 w-[12%]">Qté</th>
-              <th className="py-1.5 px-1.5 text-right border-r border-slate-300 w-[22%]">P.U. HT</th>
-              <th className="py-1.5 px-2 text-right w-[24%]">Montant HT</th>
+              <th className="py-1.5 px-2 border-r border-slate-300 w-[42%]">{L.designation}</th>
+              <th className="py-1.5 px-1 text-center border-r border-slate-300 w-[12%]">{L.qty}</th>
+              <th className="py-1.5 px-1.5 text-right border-r border-slate-300 w-[22%]">{L.unitPriceHT}</th>
+              <th className="py-1.5 px-2 text-right w-[24%]">{L.amountHT}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 bg-white">
@@ -938,12 +1008,12 @@ export default function InvoiceLivePreview({
       <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between pt-2 gap-3">
         <div className="text-[9.5px] text-slate-600 space-y-0.5">
           <p>
-            Émise{activeCompany.city ? ` à ${activeCompany.city}` : ""}, le{" "}
+            {activeCompany.city ? `${L.issuedIn} ${activeCompany.city}, ` : ""}{L.issuedOn}{" "}
             <strong className="text-slate-900 font-mono">{formatDateFR(issueDate)}</strong>
           </p>
           {dueDate && (
             <p>
-              Échéance : <strong className="text-slate-900 font-mono">{formatDateFR(dueDate)}</strong>
+              {L.dueDate} : <strong className="text-slate-900 font-mono">{formatDateFR(dueDate)}</strong>
             </p>
           )}
         </div>

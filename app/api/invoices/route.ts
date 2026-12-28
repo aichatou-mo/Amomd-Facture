@@ -80,6 +80,13 @@ export async function POST(request: NextRequest) {
         netCommercial1: inv.netCommercial1 ?? undefined,
         clientContactPerson: inv.clientContactPerson ?? undefined,
         clientNif: inv.clientNif ?? undefined,
+        poNumber: inv.poNumber ?? undefined,
+        contractNumber: inv.contractNumber ?? undefined,
+        vendorNumber: inv.vendorNumber ?? undefined,
+        ltiNumber: inv.ltiNumber ?? undefined,
+        originalInvoiceRef: inv.originalInvoiceRef ?? undefined,
+        avoirReason: inv.avoirReason ?? undefined,
+        proformaValidityDays: inv.proformaValidityDays ?? undefined,
       },
     ];
 

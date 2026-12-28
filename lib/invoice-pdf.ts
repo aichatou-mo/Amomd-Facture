@@ -699,6 +699,63 @@ function drawMonogramOrLogo(
   }
 }
 
+function collectOrderRefs(invoice: Invoice): Array<{ label: string; value: string }> {
+  const refs: Array<{ label: string; value: string }> = [];
+  if (invoice.poNumber?.trim()) refs.push({ label: "N° Bon de Commande (PO)", value: invoice.poNumber.trim() });
+  if (invoice.contractNumber?.trim()) refs.push({ label: "N° Contrat / Marché", value: invoice.contractNumber.trim() });
+  if (invoice.vendorNumber?.trim()) refs.push({ label: "N° Fournisseur (Vendor ID)", value: invoice.vendorNumber.trim() });
+  if (invoice.ltiNumber?.trim()) refs.push({ label: "Réf. LTI / Livraison", value: invoice.ltiNumber.trim() });
+  if (invoice.invoiceType === "avoir" && invoice.originalInvoiceRef?.trim()) {
+    refs.push({ label: "Facture d'origine", value: invoice.originalInvoiceRef.trim() });
+  }
+  if (invoice.invoiceType === "avoir" && invoice.avoirReason?.trim()) {
+    refs.push({ label: "Motif", value: invoice.avoirReason.trim() });
+  }
+  if (invoice.invoiceType === "proforma" && invoice.proformaValidityDays) {
+    refs.push({ label: "Validité", value: `${invoice.proformaValidityDays} jours` });
+  }
+  return refs;
+}
+
+function drawOrderRefsBox(
+  pdf: PdfDocumentBuilder,
+  invoice: Invoice,
+  topY: number,
+  leftX: number,
+  rightX: number
+): number {
+  const refs = collectOrderRefs(invoice);
+  if (refs.length === 0) return topY;
+
+  const fullW = rightX - leftX;
+  const rows = Math.ceil(refs.length / 2);
+  const rowH = 12.5;
+  const boxH = rows * rowH + 10;
+  const boxBottomY = topY - boxH;
+
+  pdf.setFillColor(0.97, 0.98, 0.99);
+  pdf.rect(leftX, boxBottomY, fullW, boxH, "fill");
+  pdf.setStrokeColor(0.84, 0.87, 0.91);
+  pdf.setLineWidth(0.6);
+  pdf.rect(leftX, boxBottomY, fullW, boxH, "stroke");
+
+  const halfW = fullW / 2;
+  refs.forEach((ref, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const x = leftX + 8 + col * halfW;
+    const y = topY - 12 - row * rowH;
+    pdf.setFillColor(0.38, 0.43, 0.50);
+    const labelText = `${ref.label} : `;
+    pdf.text(labelText, x, y, { font: "F2", size: 7.4 });
+    const valueOffset = Math.min(halfW - 40, labelText.length * 3.9);
+    pdf.setFillColor(0.06, 0.09, 0.16);
+    pdf.text(ref.value.slice(0, 28), x + valueOffset, y, { font: "F4", size: 7.6 });
+  });
+
+  return boxBottomY - 10;
+}
+
 /**
  * Génère le binaire PDF officiel d'une facture selon le modèle choisi (tpl-1 | tpl-2 | tpl-3 | tpl-4)
  */
@@ -801,6 +858,9 @@ export function generateInvoicePdfBytes(
       ["Client", invoice.clientName || "Client", true],
     ];
     if (invoice.object) refRows.push(["Objet", invoice.object.slice(0, 44), false]);
+    for (const ref of collectOrderRefs(invoice)) {
+      refRows.push([ref.label, ref.value.slice(0, 32), true]);
+    }
 
     for (const [k, v, bold] of refRows) {
       pdf.setFillColor(0.42, 0.48, 0.56);
@@ -1000,8 +1060,10 @@ export function generateInvoicePdfBytes(
     if (invoice.object) {
       pdf.setFillColor(0.20, 0.25, 0.32);
       pdf.text(`Objet : ${invoice.object.slice(0, 62)}`, mainX, y, { font: "F3", size: 8.5 });
-      y -= 16;
+      y -= 14;
     }
+
+    y = drawOrderRefsBox(pdf, invoice, y + 4, mainX, rightX);
 
     // Tableau articles (colonne principale)
     const tableTopY = y;
@@ -1170,8 +1232,10 @@ export function generateInvoicePdfBytes(
     if (invoice.object) {
       pdf.setFillColor(0.20, 0.25, 0.32);
       pdf.text(`Objet : ${invoice.object.slice(0, 82)}`, leftX, currentY, { font: "F3", size: 8.5 });
-      currentY -= 14;
+      currentY -= 12;
     }
+
+    currentY = drawOrderRefsBox(pdf, invoice, currentY + 4, leftX, rightX);
 
     // Tableau à en-tête coloré (accentColor)
     const tableTopY = currentY - 2;
@@ -1334,8 +1398,10 @@ export function generateInvoicePdfBytes(
   if (invoice.object) {
     pdf.setFillColor(0.2, 0.25, 0.32);
     pdf.text(`Objet / Désignation : ${invoice.object.slice(0, 82)}`, leftX, currentY, { font: "F3", size: 8.5 });
-    currentY -= 14;
+    currentY -= 12;
   }
+
+  currentY = drawOrderRefsBox(pdf, invoice, currentY + 4, leftX, rightX);
 
   // Tableau des lignes
   const tableTopY = currentY - 4;

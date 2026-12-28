@@ -17,6 +17,7 @@ import ShareInvoiceModal from "./ShareInvoiceModal";
 import SuccessDialog from "./SuccessDialog";
 import { downloadInvoicePdf } from "@/lib/invoice-pdf";
 import { useTranslation, localizeDigits } from "@/lib/i18n";
+import { getCreateInvoiceLabels } from "@/lib/invoice-i18n";
 
 interface InvoiceDetailPageProps {
   invoice: Invoice;
@@ -74,6 +75,7 @@ export default function InvoiceDetailPage({
   onConvertToInvoice,
 }: InvoiceDetailPageProps) {
   const { t, lang } = useTranslation();
+  const UI = getCreateInvoiceLabels(lang);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [downloadSuccessToast, setDownloadSuccessToast] = useState<string | null>(null);
@@ -225,8 +227,8 @@ export default function InvoiceDetailPage({
               ? "bg-[#111522] text-white border-[#111522] ring-2 ring-[#ffdc45]/40"
               : "bg-white text-[#111522] border-[#e4e2d9] hover:bg-[#f8f7f3] hover:border-[#d6d3c9]"
               }`}
-            aria-label="Menu d'actions"
-            title="Menu d'actions"
+            aria-label={UI.actionsMenuAria}
+            title={UI.actionsMenuAria}
           >
             {/* 3 points tactiles */}
             <span className="flex items-center gap-1">
@@ -393,8 +395,12 @@ export default function InvoiceDetailPage({
                   </svg>
                 </div>
                 <div>
-                  <div className="font-bold text-[#111522]">Convertir en facture de Doit</div>
-                  <div className="text-[10px] text-[#697080] font-normal">Créer une facture officielle à partir de ce devis</div>
+                  <div className="font-bold text-[#111522]">
+                    {UI.convertToStandardTitle}
+                  </div>
+                  <div className="text-[10px] text-[#697080] font-normal">
+                    {UI.convertToStandardDesc}
+                  </div>
                 </div>
               </button>
             )}

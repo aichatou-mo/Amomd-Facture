@@ -1,12 +1,16 @@
 "use client";
 
 import React, { useState } from "react";
+import { useTranslation } from "@/lib/i18n";
+import { getCreateInvoiceLabels } from "@/lib/invoice-i18n";
 
 /**
  * Bandeau discret affiché UNIQUEMENT lorsque NEXT_PUBLIC_APP_ENV === "staging".
  * Permet aux testeurs mobiles de distinguer immédiatement l'environnement de test de la production.
  */
 export default function StagingBanner() {
+  const { lang } = useTranslation();
+  const UI = getCreateInvoiceLabels(lang);
   const [dismissed, setDismissed] = useState(false);
 
   if (process.env.NEXT_PUBLIC_APP_ENV !== "staging" || dismissed) {
@@ -23,13 +27,13 @@ export default function StagingBanner() {
           STAGING
         </span>
         <span className="text-[#d6d9e2] font-medium truncate">
-          Environnement de test — données isolées de la production
+          {UI.stagingBannerText}
         </span>
       </div>
       <button
         type="button"
         onClick={() => setDismissed(true)}
-        aria-label="Masquer le bandeau Staging"
+        aria-label={UI.hideStagingBanner}
         className="shrink-0 w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center text-[11px] font-bold transition active:scale-90"
       >
         ✕

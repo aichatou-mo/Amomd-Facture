@@ -309,6 +309,13 @@ interface EmbeddedInvoiceMeta {
   netCommercial1?: number;
   clientContactPerson?: string;
   clientNif?: string;
+  poNumber?: string;
+  contractNumber?: string;
+  vendorNumber?: string;
+  ltiNumber?: string;
+  originalInvoiceRef?: string;
+  avoirReason?: string;
+  proformaValidityDays?: number;
 }
 
 function unpackItemsAndMeta(rawItems: any): {
@@ -344,9 +351,10 @@ function mapDbToInvoice(row: any): Invoice {
     number: row.number,
     invoiceType: row.invoice_type || "doit",
     templateId: row.template_id || "tpl-1",
-    originalInvoiceRef: row.original_invoice_ref || undefined,
-    avoirReason: row.avoir_reason || undefined,
-    proformaValidityDays: toNumberOrUndefined(row.proforma_validity_days),
+    originalInvoiceRef: row.original_invoice_ref || meta.originalInvoiceRef || undefined,
+    avoirReason: row.avoir_reason || meta.avoirReason || undefined,
+    proformaValidityDays:
+      toNumberOrUndefined(row.proforma_validity_days) ?? meta.proformaValidityDays,
     companyName: row.company_name || undefined,
     clientName: row.client_name,
     clientContactPerson: meta.clientContactPerson || undefined,
@@ -359,10 +367,10 @@ function mapDbToInvoice(row: any): Invoice {
     issueDate: row.issue_date,
     dueDate: row.due_date,
     status: (row.status as InvoiceStatus) || "brouillon",
-    poNumber: row.po_number || undefined,
-    contractNumber: row.contract_number || undefined,
-    vendorNumber: row.vendor_number || undefined,
-    ltiNumber: row.lti_number || undefined,
+    poNumber: row.po_number || meta.poNumber || undefined,
+    contractNumber: row.contract_number || meta.contractNumber || undefined,
+    vendorNumber: row.vendor_number || meta.vendorNumber || undefined,
+    ltiNumber: row.lti_number || meta.ltiNumber || undefined,
     bankAccountRef: row.bank_account_ref || undefined,
     subtotalHT: Math.round(Number(row.subtotal_ht) || 0),
     discountPercent: toNumberOrUndefined(row.discount_percent),
@@ -553,6 +561,11 @@ export async function upsertInvoice(
         issue_date: invoice.issueDate,
         due_date: invoice.dueDate,
         status: invoice.status,
+        po_number: invoice.poNumber ?? null,
+        contract_number: invoice.contractNumber ?? null,
+        vendor_number: invoice.vendorNumber ?? null,
+        lti_number: invoice.ltiNumber ?? null,
+        bank_account_ref: invoice.bankAccountRef ?? null,
         subtotal_ht: Math.round(Number(invoice.subtotalHT) || 0),
         discount_percent: invoice.discountPercent ?? null,
         discount_amount: Math.round(Number(invoice.discountAmount) || 0),

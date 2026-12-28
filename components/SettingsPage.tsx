@@ -15,6 +15,7 @@ import { IconCheck, IconClose, IconSearch } from "./Icons";
 import InvoiceLivePreview from "./InvoiceLivePreview";
 import SuccessDialog from "./SuccessDialog";
 import { useTranslation, Language } from "@/lib/i18n";
+import { getSettingsExtraLabels } from "@/lib/settings-i18n";
 import { AVAILABLE_LANGUAGES } from "./GlobeLanguageSelector";
 import { formatFCFA } from "@/lib/money";
 import {
@@ -148,6 +149,232 @@ export default function SettingsPage({
   onCreateInvoiceWithTemplate,
 }: SettingsPageProps) {
   const { t, lang, setLang } = useTranslation();
+  const S = getSettingsExtraLabels(lang);
+
+  const tplUI = (() => {
+    const map: Record<Language, {
+      sectionTitle: string;
+      standardBadge: string;
+      activeLabel: string;
+      selectLabel: string;
+      previewLabel: string;
+      previewBtn: string;
+      saveBtn: string;
+      createBtn: string;
+      noticePrefix: string;
+      noColorBold: string;
+      noticeMid: string;
+      legalBold: string;
+      noticeMid2: string;
+      signBold: string;
+      noticeEnd: string;
+      templates: Record<string, { name: string; tag: string; description: string }>;
+      subtitle: string;
+      selectedToast: (name: string) => string;
+    }> = {
+      fr: {
+        sectionTitle: "Modèles professionnels standards",
+        standardBadge: "Norme OHADA",
+        activeLabel: "Modèle actif",
+        selectLabel: "Sélectionner",
+        previewLabel: "Aperçu",
+        previewBtn: "Aperçu de la facture",
+        saveBtn: "Enregistrer",
+        createBtn: "Créer une facture",
+        noticePrefix: "Mise en page sobre ",
+        noColorBold: "sans couleur",
+        noticeMid: " (noir & blanc professionnel). Les ",
+        legalBold: "mentions légales et l'arrêté en toutes lettres",
+        noticeMid2: " sont inclus automatiquement, avec un espace vierge pour votre ",
+        signBold: "signature et cachet physique",
+        noticeEnd: " après impression.",
+        subtitle: "Choisissez simplement l'un des 4 modèles professionnels standards.",
+        selectedToast: (name) => `✅ ${name} sélectionné !`,
+        templates: {
+          "tpl-1": { name: "Modèle Standard", tag: "Classique", description: "Format sobre, officiel et conforme OHADA." },
+          "tpl-2": { name: "Modèle Moderne", tag: "Élégant", description: "En-tête stylisée et mise en valeur du logo." },
+          "tpl-3": { name: "Modèle Entreprise", tag: "Corporate", description: "Bandeau sombre Bleu Nuit et colonnes nettes." },
+          "tpl-4": { name: "Modèle Minimaliste", tag: "Épuré", description: "Présentation aérée et typographie fluide." },
+        },
+      },
+      en: {
+        sectionTitle: "Standard Professional Templates",
+        standardBadge: "OHADA Standard",
+        activeLabel: "Active template",
+        selectLabel: "Select",
+        previewLabel: "Preview",
+        previewBtn: "Preview invoice",
+        saveBtn: "Save",
+        createBtn: "Create an invoice",
+        noticePrefix: "Clean ",
+        noColorBold: "monochrome",
+        noticeMid: " layout (professional black & white). ",
+        legalBold: "Legal notices and amount in words",
+        noticeMid2: " are included automatically, with a blank space for your ",
+        signBold: "physical signature and stamp",
+        noticeEnd: " after printing.",
+        subtitle: "Choose one of the 4 standard professional invoice layouts.",
+        selectedToast: (name) => `✅ ${name} selected!`,
+        templates: {
+          "tpl-1": { name: "Standard Template", tag: "Classic", description: "Clean, official layout compliant with OHADA standards." },
+          "tpl-2": { name: "Modern Template", tag: "Elegant", description: "Stylish header highlighting your company logo." },
+          "tpl-3": { name: "Corporate Template", tag: "Corporate", description: "Dark navy sidebar and crisp structured columns." },
+          "tpl-4": { name: "Minimalist Template", tag: "Clean", description: "Airy layout with refined, fluid typography." },
+        },
+      },
+      ha: {
+        sectionTitle: "Samfuran Faktora na Ƙwararru",
+        standardBadge: "Ƙa'idar OHADA",
+        activeLabel: "Samfurin da ke aiki",
+        selectLabel: "Zaɓi",
+        previewLabel: "Duba",
+        previewBtn: "Duba faktora",
+        saveBtn: "Ajiye",
+        createBtn: "Ƙirƙiri faktora",
+        noticePrefix: "Tsari mai tsabta ",
+        noColorBold: "ba tare da launi ba",
+        noticeMid: " (baƙi da fari). ",
+        legalBold: "Bayanai na doka da jimilla a rubutu",
+        noticeMid2: " ana haɗa su ta atomatik, tare da filin ",
+        signBold: "sa hannu da hatimi",
+        noticeEnd: " bayan bugawa.",
+        subtitle: "Zaɓi ɗaya daga cikin samfuran faktora guda 4.",
+        selectedToast: (name) => `✅ An zaɓi ${name}!`,
+        templates: {
+          "tpl-1": { name: "Samfurin Standard", tag: "Na gargajiya", description: "Tsari na hukuma mai sauƙi da bin ƙa'idar OHADA." },
+          "tpl-2": { name: "Samfurin Zamani", tag: "Kyakkyawa", description: "Kanun shafi mai kyau da nuna tambarin kamfani." },
+          "tpl-3": { name: "Samfurin Kamfani", tag: "Kamfani", description: "Banga mai duhu a gefe da tsararrun ginshiƙai." },
+          "tpl-4": { name: "Samfurin Sauƙaƙƙe", tag: "Mai sauƙi", description: "Fili mai yalwa da rubutu mai kyau." },
+        },
+      },
+      ar: {
+        sectionTitle: "القوالب المهنية القياسية",
+        standardBadge: "معيار OHADA",
+        activeLabel: "القالب النشط",
+        selectLabel: "اختيار",
+        previewLabel: "معاينة",
+        previewBtn: "معاينة الفاتورة",
+        saveBtn: "حفظ",
+        createBtn: "إنشاء فاتورة",
+        noticePrefix: "تصميم أنيق ",
+        noColorBold: "أحادي اللون",
+        noticeMid: " (أبيض وأسود احترافي). ",
+        legalBold: "البيانات القانونية والمبلغ بالحروف",
+        noticeMid2: " تُضاف تلقائياً مع مساحة فارغة لـ ",
+        signBold: "التوقيع والختم",
+        noticeEnd: " بعد الطباعة.",
+        subtitle: "اختر أحد القوالب الأربعة الاحترافية للفواتير.",
+        selectedToast: (name) => `✅ تم اختيار ${name}!`,
+        templates: {
+          "tpl-1": { name: "القالب القياسي", tag: "كلاسيكي", description: "تصميم رسمي وبسيط متوافق مع معايير OHADA." },
+          "tpl-2": { name: "القالب الحديث", tag: "أنيق", description: "ترويسة عصرية تُبرز شعار الشركة." },
+          "tpl-3": { name: "قالب الشركات", tag: "مؤسسي", description: "شريط جانبي داكن وأعمدة منظمة بوضوح." },
+          "tpl-4": { name: "القالب البسيط", tag: "بسيط", description: "تنسيق مريح وخطوط واضحة." },
+        },
+      },
+      es: {
+        sectionTitle: "Plantillas profesionales estándar",
+        standardBadge: "Norma OHADA",
+        activeLabel: "Plantilla activa",
+        selectLabel: "Seleccionar",
+        previewLabel: "Vista previa",
+        previewBtn: "Vista previa de la factura",
+        saveBtn: "Guardar",
+        createBtn: "Crear una factura",
+        noticePrefix: "Diseño sobrio ",
+        noColorBold: "sin color",
+        noticeMid: " (blanco y negro profesional). Las ",
+        legalBold: "menciones legales y el importe en letras",
+        noticeMid2: " se incluyen automáticamente, con espacio para ",
+        signBold: "firma y sello físico",
+        noticeEnd: " tras imprimir.",
+        subtitle: "Elige una de las 4 plantillas profesionales estándar.",
+        selectedToast: (name) => `✅ ¡${name} seleccionada!`,
+        templates: {
+          "tpl-1": { name: "Plantilla Estándar", tag: "Clásica", description: "Formato sobrio, oficial y conforme a OHADA." },
+          "tpl-2": { name: "Plantilla Moderna", tag: "Elegante", description: "Encabezado estilizado destacando el logotipo." },
+          "tpl-3": { name: "Plantilla Corporativa", tag: "Corporativa", description: "Banda lateral oscura y columnas definidas." },
+          "tpl-4": { name: "Plantilla Minimalista", tag: "Limpia", description: "Presentación aireada y tipografía fluida." },
+        },
+      },
+      pt: {
+        sectionTitle: "Modelos profissionais padrão",
+        standardBadge: "Norma OHADA",
+        activeLabel: "Modelo ativo",
+        selectLabel: "Selecionar",
+        previewLabel: "Pré-visualizar",
+        previewBtn: "Pré-visualizar fatura",
+        saveBtn: "Guardar",
+        createBtn: "Criar uma fatura",
+        noticePrefix: "Layout sóbrio ",
+        noColorBold: "sem cor",
+        noticeMid: " (preto e branco profissional). As ",
+        legalBold: "menções legais e o valor por extenso",
+        noticeMid2: " são incluídos automaticamente, com espaço para ",
+        signBold: "assinatura e carimbo físico",
+        noticeEnd: " após impressão.",
+        subtitle: "Escolha um dos 4 modelos profissionais padrão.",
+        selectedToast: (name) => `✅ ${name} selecionado!`,
+        templates: {
+          "tpl-1": { name: "Modelo Padrão", tag: "Clássico", description: "Formato sóbrio, oficial e conforme OHADA." },
+          "tpl-2": { name: "Modelo Moderno", tag: "Elegante", description: "Cabeçalho estilizado destacando o logótipo." },
+          "tpl-3": { name: "Modelo Empresarial", tag: "Corporate", description: "Barra lateral escura e colunas organizadas." },
+          "tpl-4": { name: "Modelo Minimalista", tag: "Limpo", description: "Apresentação arejada e tipografia fluida." },
+        },
+      },
+      de: {
+        sectionTitle: "Professionelle Standardvorlagen",
+        standardBadge: "OHADA-Standard",
+        activeLabel: "Aktive Vorlage",
+        selectLabel: "Auswählen",
+        previewLabel: "Vorschau",
+        previewBtn: "Rechnungsvorschau",
+        saveBtn: "Speichern",
+        createBtn: "Rechnung erstellen",
+        noticePrefix: "Schlichtes ",
+        noColorBold: "monochromes",
+        noticeMid: " Layout (professionelles Schwarz-Weiß). ",
+        legalBold: "Rechtliche Hinweise und Betrag in Worten",
+        noticeMid2: " sind automatisch enthalten, mit Platz für ",
+        signBold: "Unterschrift und Stempel",
+        noticeEnd: " nach dem Druck.",
+        subtitle: "Wählen Sie eine der 4 professionellen Standardvorlagen.",
+        selectedToast: (name) => `✅ ${name} ausgewählt!`,
+        templates: {
+          "tpl-1": { name: "Standardvorlage", tag: "Klassisch", description: "Schlichtes, offizielles OHADA-konformes Format." },
+          "tpl-2": { name: "Moderne Vorlage", tag: "Elegant", description: "Stilvolle Kopfzeile mit Fokus auf Ihrem Logo." },
+          "tpl-3": { name: "Business-Vorlage", tag: "Corporate", description: "Dunkle Seitenleiste und klare Spaltenstruktur." },
+          "tpl-4": { name: "Minimalistische Vorlage", tag: "Schlicht", description: "Luftiges Layout mit klarer Typografie." },
+        },
+      },
+      zh: {
+        sectionTitle: "标准专业发票模板",
+        standardBadge: "OHADA 标准",
+        activeLabel: "当前启用",
+        selectLabel: "选择",
+        previewLabel: "预览",
+        previewBtn: "预览发票",
+        saveBtn: "保存",
+        createBtn: "创建发票",
+        noticePrefix: "简洁的",
+        noColorBold: "单色黑白",
+        noticeMid: "专业排版。",
+        legalBold: "法律声明与大写金额",
+        noticeMid2: "将自动包含，并预留",
+        signBold: "手写签名与实体印章",
+        noticeEnd: "位置。",
+        subtitle: "从 4 款标准专业发票模板中选择一款。",
+        selectedToast: (name) => `✅ 已选择 ${name}！`,
+        templates: {
+          "tpl-1": { name: "标准模板", tag: "经典", description: "简洁正式，符合 OHADA 会计准则。" },
+          "tpl-2": { name: "现代模板", tag: "优雅", description: "精致页眉，突出展示企业徽标。" },
+          "tpl-3": { name: "企业模板", tag: "商务", description: "深蓝侧栏与清晰表格布局。" },
+          "tpl-4": { name: "极简模板", tag: "简约", description: "留白充裕，排版清爽流畅。" },
+        },
+      },
+    };
+    return map[lang] || map.fr;
+  })();
   const [activeTab, setActiveTab] = useState<TabId>("profile");
   const [formData, setFormData] = useState<CompanyProfile>(activeCompany);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(() => buildDefaultTeam(activeCompany));
@@ -708,7 +935,7 @@ export default function SettingsPage({
                 </div>
 
                 <div>
-                  <label className={labelCls}>RCCM (Registre du Commerce et du Crédit Mobilier)</label>
+                  <label className={labelCls}>{S.rccmLabel}</label>
                   <input
                     type="text"
                     value={formData.rccm || ""}
@@ -799,13 +1026,20 @@ export default function SettingsPage({
             <div className="bg-white p-4 sm:p-6 rounded-2xl border border-[#e8e7e2] shadow-[0_4px_20px_-4px_rgba(17,21,34,0.04)]">
               <SectionHeader
                 title={t.companyLogoLabel || "Logo de l'entreprise"}
-                subtitle="Votre logo apparaîtra automatiquement sur toutes vos factures et à l'impression."
+                subtitle={S.logoSubtitle}
               />
               <div className="p-4 bg-[#f8f7f3] border border-[#e8e7e2] rounded-xl flex flex-col sm:flex-row sm:items-center gap-4">
                 <div className="w-16 h-16 rounded-xl border-2 border-white bg-white flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
                   {formData.logoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={formData.logoUrl} alt="Logo" className="max-h-full max-w-full object-contain" />
+                    <img
+                      src={formData.logoUrl}
+                      alt="Logo"
+                      className="max-h-full max-w-full object-contain"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                    />
                   ) : (
                     <span className="text-xs font-mono font-bold text-[#808392]">{formData.shortName || "LOGO"}</span>
                   )}
@@ -814,7 +1048,7 @@ export default function SettingsPage({
                   <span className="font-extrabold text-[#111522] block text-xs sm:text-sm">
                     {t.companyLogoLabel || "Logo de l'entreprise"}
                   </span>
-                  <span className="text-[11px] text-[#697080] block mb-2.5">PNG / JPG (max 2 Mo)</span>
+                  <span className="text-[11px] text-[#697080] block mb-2.5">{S.logoHint}</span>
                   <input type="file" ref={logoInputRef} onChange={handleLogoUpload} accept="image/*" className="hidden" />
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <button
@@ -843,24 +1077,15 @@ export default function SettingsPage({
             </div>
 
             {/* Bottom Action Profil */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-              {profileJustSaved && onCreateInvoiceWithTemplate ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-3 pt-2">
+              {profileJustSaved && onCreateInvoiceWithTemplate && (
                 <button
                   type="button"
                   onClick={() => onCreateInvoiceWithTemplate(selectedTemplate)}
                   className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#111522] hover:bg-[#191f30] text-[#ffdc45] font-extrabold text-xs sm:text-sm transition active:scale-95 inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
                 >
                   <span>📝</span>
-                  <span>Créer une facture maintenant →</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("templates")}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-[#e4e2d9] bg-white hover:bg-[#f2f0e8] text-[#111522] font-bold text-xs transition active:scale-95 inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>📄</span>
-                  <span>Choisir mon modèle de facture →</span>
+                  <span>{S.createInvoiceNow}</span>
                 </button>
               )}
               <button
@@ -888,16 +1113,14 @@ export default function SettingsPage({
                     <span>{t.tabInvoiceTemplates || "Modèles de facturation"}</span>
                   </h2>
                   <p className="text-xs sm:text-sm text-[#697080] mt-0.5">
-                    {lang === "en"
-                      ? "Choose one of the 4 standard professional invoice layouts."
-                      : "Choisissez simplement l'un des 4 modèles professionnels standards."}
+                    {tplUI.subtitle}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold bg-[#fff0a6] text-[#453700] border border-[#ffe36a]">
                     <span className="w-2 h-2 rounded-full bg-[#111522] animate-pulse" />
                     <span>
-                      {INVOICE_TEMPLATES.find((tpl) => tpl.id === selectedTemplate)?.name || "Modèle Standard"}
+                      {tplUI.templates[selectedTemplate]?.name || tplUI.templates["tpl-1"].name}
                     </span>
                   </span>
                 </div>
@@ -908,13 +1131,18 @@ export default function SettingsPage({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold uppercase tracking-wider text-[#111522] flex items-center gap-1.5">
                     <span>✨</span>
-                    <span>Modèles professionnels standards</span>
+                    <span>{tplUI.sectionTitle}</span>
                   </span>
-                  <span className="text-[11px] text-[#697080] font-medium">Norme OHADA</span>
+                  <span className="text-[11px] text-[#697080] font-medium">{tplUI.standardBadge}</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   {INVOICE_TEMPLATES.map((tpl) => {
                     const isSelected = selectedTemplate === tpl.id;
+                    const locTpl = tplUI.templates[tpl.id] || {
+                      name: tpl.name,
+                      tag: tpl.tag,
+                      description: tpl.description,
+                    };
                     return (
                       <div
                         key={tpl.id}
@@ -935,7 +1163,7 @@ export default function SettingsPage({
                           };
                           setFormData(updatedComp);
                           onSaveCompany(updatedComp);
-                          showToast(`✅ ${tpl.name} sélectionné !`);
+                          showToast(tplUI.selectedToast(locTpl.name));
                         }}
                         className={`p-4 rounded-2xl border-2 transition-all duration-150 active:scale-95 cursor-pointer text-left flex flex-col justify-between group ${isSelected
                           ? "bg-[#111522] text-white border-[#ffdc45] shadow-xl ring-2 ring-[#ffdc45]/35"
@@ -951,20 +1179,20 @@ export default function SettingsPage({
                                 : "bg-[#f2f0e8] text-[#5f6571] border-[#e4e2d9]"
                                 }`}
                             >
-                              {tpl.tag}
+                              {locTpl.tag}
                             </span>
                           </div>
                           <h3
                             className={`font-extrabold text-sm sm:text-base tracking-tight ${isSelected ? "text-white" : "text-[#111522]"
                               }`}
                           >
-                            {tpl.name}
+                            {locTpl.name}
                           </h3>
                           <p
                             className={`text-xs mt-1.5 leading-relaxed ${isSelected ? "text-[#c4c7d1]" : "text-[#697080]"
                               }`}
                           >
-                            {tpl.description}
+                            {locTpl.description}
                           </p>
                         </div>
 
@@ -978,10 +1206,10 @@ export default function SettingsPage({
                             {isSelected ? (
                               <>
                                 <span className="w-1.5 h-1.5 rounded-full bg-[#ffdc45] animate-pulse" />
-                                <span>Modèle actif</span>
+                                <span>{tplUI.activeLabel}</span>
                               </>
                             ) : (
-                              <span>Sélectionner</span>
+                              <span>{tplUI.selectLabel}</span>
                             )}
                           </span>
                           <button
@@ -997,7 +1225,7 @@ export default function SettingsPage({
                                 : "bg-[#f2f0e8] text-[#111522] hover:bg-[#e8e7e2]"
                             }`}
                           >
-                            👁️ Aperçu
+                            👁️ {tplUI.previewLabel}
                           </button>
                         </div>
                       </div>
@@ -1010,7 +1238,7 @@ export default function SettingsPage({
               <div className="p-3.5 rounded-xl bg-[#f8f7f3] border border-[#e4e2d9] text-xs text-[#111522] flex items-start gap-2.5">
                 <span className="text-base shrink-0">✓</span>
                 <p className="leading-relaxed">
-                  Mise en page sobre <strong>sans couleur</strong> (noir &amp; blanc professionnel). Les <strong>mentions légales et l&apos;arrêté en toutes lettres</strong> sont inclus automatiquement, avec un espace vierge pour votre <strong>signature et cachet physique</strong> après impression.
+                  {tplUI.noticePrefix}<strong>{tplUI.noColorBold}</strong>{tplUI.noticeMid}<strong>{tplUI.legalBold}</strong>{tplUI.noticeMid2}<strong>{tplUI.signBold}</strong>{tplUI.noticeEnd}
                 </p>
               </div>
 
@@ -1025,7 +1253,7 @@ export default function SettingsPage({
                   className="px-4 py-2.5 rounded-xl border border-[#e4e2d9] bg-white hover:bg-[#f2f0e8] text-[#111522] text-xs font-bold transition active:scale-95 inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
                 >
                   <span>👁️</span>
-                  <span>Aperçu de la facture</span>
+                  <span>{tplUI.previewBtn}</span>
                 </button>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
@@ -1035,7 +1263,7 @@ export default function SettingsPage({
                     className="px-5 py-2.5 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-xs sm:text-sm font-extrabold shadow-md shadow-[#ffdc45]/20 transition active:scale-95 inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <IconCheck className="w-4 h-4 text-[#111522]" />
-                    <span>Enregistrer</span>
+                    <span>{tplUI.saveBtn}</span>
                   </button>
                   {onCreateInvoiceWithTemplate && (
                     <button
@@ -1046,7 +1274,7 @@ export default function SettingsPage({
                       }}
                       className="px-5 py-2.5 rounded-xl bg-[#111522] hover:bg-[#191f30] text-[#ffdc45] text-xs sm:text-sm font-extrabold transition active:scale-95 inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
                     >
-                      <span>📝 Créer une facture</span>
+                      <span>📝 {tplUI.createBtn}</span>
                     </button>
                   )}
                 </div>
@@ -1100,7 +1328,7 @@ export default function SettingsPage({
                           autoFocus
                           value={langSearch}
                           onChange={(e) => setLangSearch(e.target.value)}
-                          placeholder="Rechercher une langue..."
+                          placeholder={S.searchLangPlaceholder}
                           className="w-full pl-8 pr-3 py-2 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-xs text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522]"
                         />
                       </div>
@@ -1160,7 +1388,7 @@ export default function SettingsPage({
                   className="w-full px-3.5 py-2.5 bg-white border border-[#e4e2d9] hover:border-[#111522] rounded-xl text-left flex items-center justify-between transition shadow-2xs cursor-pointer"
                 >
                   <span className="font-bold text-[#111522] truncate">
-                    {formData.country || "Sélectionner un pays"}
+                    {formData.country || S.selectCountryFallback}
                   </span>
                   <svg className={`w-4 h-4 text-[#697080] transition-transform ${countryDropdownOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                     <path d="M6 9l6 6 6-6" />
@@ -1177,7 +1405,7 @@ export default function SettingsPage({
                           autoFocus
                           value={countrySearch}
                           onChange={(e) => setCountrySearch(e.target.value)}
-                          placeholder="Rechercher votre pays..."
+                          placeholder={S.searchCountryPlaceholder}
                           className="w-full pl-8 pr-3 py-2 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-xs text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522]"
                         />
                       </div>
@@ -1225,7 +1453,7 @@ export default function SettingsPage({
                             }}
                             className="w-full px-3 py-2 rounded-xl text-xs font-bold text-[#111522] bg-[#fff0a6] hover:bg-[#ffdc45] text-left"
                           >
-                            Utiliser « {countrySearch.trim()} »
+                            {S.useCountryPrefix(countrySearch.trim())}
                           </button>
                         )}
                     </div>
@@ -1265,7 +1493,7 @@ export default function SettingsPage({
               {/* 4. Taux de TVA par défaut — 100% VARIABLE */}
               <div>
                 <label className={labelCls}>
-                  Taux de TVA par défaut (%) — Variable
+                  {S.defaultVatLabel}
                 </label>
                 <div className="relative">
                   <input
@@ -1302,7 +1530,7 @@ export default function SettingsPage({
                     </button>
                   ))}
                   <span className="text-[10px] text-[#808392] ml-1">
-                    Modifiable sur chaque facture
+                    {S.editablePerInvoiceHint}
                   </span>
                 </div>
               </div>
@@ -1313,7 +1541,7 @@ export default function SettingsPage({
                 <input
                   type="text"
                   disabled
-                  value="FCFA (Franc CFA — XOF / XAF)"
+                  value={S.currencyDisplay}
                   className={`${inputCls} font-mono bg-[#f2f0e8] text-[#5f6571]`}
                 />
               </div>
@@ -1343,9 +1571,7 @@ export default function SettingsPage({
                 <div className="min-w-0">
                   <h2 className="text-base sm:text-lg font-serif font-medium text-[#111522]">{t.teamAccessTitle || "Équipe & Accès"}</h2>
                   <p className="text-xs text-[#697080] mt-0.5 break-words">
-                    {lang === "en"
-                      ? `Team members authorized for ${formData.name}`
-                      : `Collaborateurs autorisés pour ${formData.name}`}
+                    {S.teamAuthorizedFor(formData.name)}
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
@@ -1357,9 +1583,9 @@ export default function SettingsPage({
                       setIsCodeLoginModalOpen(true);
                     }}
                     className="w-full sm:w-auto min-h-[40px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111522] hover:bg-[#191f30] text-[#ffdc45] text-xs font-bold transition active:scale-95 shadow-sm cursor-pointer"
-                    title="Tester la connexion d'un collaborateur à la base avec son code unique"
+                    title={S.testCodeTitle}
                   >
-                    <span>Tester un code</span>
+                    <span>{S.testCodeBtn}</span>
                   </button>
                   <button
                     type="button"
@@ -1377,7 +1603,7 @@ export default function SettingsPage({
                   <div className="flex items-center gap-3">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#ffdc45] animate-ping shrink-0" />
                     <div className="text-xs">
-                      <span className="text-[#9096a5]">Session collaborateur active : </span>
+                      <span className="text-[#9096a5]">{S.activeSessionLabel} </span>
                       <strong className="text-[#ffdc45] font-bold">{activeCollaboratorSession.name}</strong>
                       <span className="text-[#e5e6ea]"> — {activeCollaboratorSession.role}</span>
                       <span className="ml-2 font-mono text-[10px] px-2 py-0.5 rounded bg-[#191f30] text-[#ffdc45] border border-white/10">
@@ -1393,7 +1619,7 @@ export default function SettingsPage({
                     }}
                     className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition active:scale-95 cursor-pointer self-start sm:self-auto shrink-0 border border-white/15"
                   >
-                    Quitter la session
+                    {S.endSessionBtn}
                   </button>
                 </div>
               )}
@@ -1415,7 +1641,7 @@ export default function SettingsPage({
                             </span>
                             {member.isOwner ? (
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#111522] text-[#ffdc45] border border-[#111522]">
-                                🛡️ Tenant / Propriétaire
+                                {S.ownerBadge}
                               </span>
                             ) : (
                               <span
@@ -1440,7 +1666,7 @@ export default function SettingsPage({
                       <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                         {member.isOwner ? (
                           <span className="text-xs font-semibold text-[#453700] bg-[#fff0a6] px-3 py-1 rounded-xl border border-[#ffe36a]">
-                            Accès complet irrévocable
+                            {S.fullAccessBadge}
                           </span>
                         ) : (
                           <>
@@ -1452,16 +1678,16 @@ export default function SettingsPage({
                                 : "bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300"
                                 }`}
                             >
-                              {member.status === "Actif" ? "✓ Connexion autorisée" : "⛔ Accès suspendu"}
+                              {member.status === "Actif" ? S.accessAllowed : S.accessSuspended}
                             </button>
 
                             <button
                               type="button"
                               onClick={() => setMemberToDelete(member)}
                               className="px-2.5 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 text-xs font-bold transition active:scale-95 cursor-pointer"
-                              title="Retirer ce collaborateur"
+                              title={S.removeMember}
                             >
-                              Retirer
+                              {S.removeMember}
                             </button>
                           </>
                         )}
@@ -1472,7 +1698,7 @@ export default function SettingsPage({
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 bg-[#111522] text-white rounded-xl text-xs font-mono border border-white/10 shadow-inner">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <span className="text-[10px] font-extrabold text-[#ffdc45] uppercase tracking-wider shrink-0">
-                          Code d&apos;accès :
+                          {S.accessCodeLabel}
                         </span>
                         <span className="font-extrabold text-[#ffdc45] tracking-wider text-xs sm:text-sm bg-[#191f30] px-2.5 py-1 rounded-lg border border-white/10 select-all break-all">
                           {member.accessCode || generateAccessCode(activeCompany.shortName || activeCompany.name || "COLLAB")}
@@ -1483,9 +1709,9 @@ export default function SettingsPage({
                           type="button"
                           onClick={() => handleCopyAccessCode(member.accessCode || "", member.name)}
                           className="min-h-[36px] px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-[11px] font-bold transition active:scale-95 cursor-pointer border border-white/15 flex items-center justify-center gap-1 shadow-sm"
-                          title="Copier le code d'accès à donner au collaborateur"
+                          title={S.copyBtn}
                         >
-                          <span>{copiedCode === member.accessCode ? "Copié ✓" : "Copier"}</span>
+                          <span>{copiedCode === member.accessCode ? S.copiedBtn : S.copyBtn}</span>
                         </button>
                         <a
                           href={`https://wa.me/?text=${encodeURIComponent(`Bonjour ${member.name}, voici votre code d'accès unique pour vous connecter à la plateforme AMOMD FACTURE de ${activeCompany.name} :\nCode d'accès : ${member.accessCode || ""}\nAccédez à la plateforme ici : ${typeof window !== "undefined" ? window.location.origin : "https://amomd-facture.vercel.app"}`)}`}
@@ -1503,23 +1729,23 @@ export default function SettingsPage({
                     <div className="pt-3 border-t border-[#e8e7e2]">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-2.5">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[#5f6571]">
-                          Autorisations du collaborateur
+                          {S.permissionsTitle}
                         </span>
                         {!member.isOwner && (
                           <span className="text-[10.5px] text-[#697080]">
-                            Touchez une permission pour l&apos;activer ou la bloquer
+                            {S.permissionsHint}
                           </span>
                         )}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {[
-                          { key: "canCreateInvoice" as const, label: "Créer & modifier des factures" },
-                          { key: "canValidatePayment" as const, label: "Valider les paiements" },
-                          { key: "canDeleteInvoice" as const, label: "Supprimer factures / clients" },
-                          { key: "canEditSettings" as const, label: "Modifier les paramètres" },
-                          { key: "canManageTeam" as const, label: "Gérer l'équipe" },
-                          { key: "canExport" as const, label: "Rapports & exports PDF" },
+                          { key: "canCreateInvoice" as const, label: S.permCreateInvoice },
+                          { key: "canValidatePayment" as const, label: S.permValidatePayment },
+                          { key: "canDeleteInvoice" as const, label: S.permDeleteInvoice },
+                          { key: "canEditSettings" as const, label: S.permEditSettings },
+                          { key: "canManageTeam" as const, label: S.permManageTeam },
+                          { key: "canExport" as const, label: S.permExport },
                         ].map((perm) => {
                           const isAllowed = member.isOwner || Boolean(member.permissions?.[perm.key]);
                           return (
@@ -1555,7 +1781,7 @@ export default function SettingsPage({
                                     : "bg-white text-[#808392] border border-[#e4e2d9]"
                                 }`}
                               >
-                                {isAllowed ? "Autorisé" : "Bloqué"}
+                                {isAllowed ? S.allowedBadge : S.blockedBadge}
                               </span>
                             </button>
                           );
@@ -1567,9 +1793,9 @@ export default function SettingsPage({
 
                 {teamMembers.filter((m) => !m.isOwner).length === 0 && (
                   <div className="p-4 rounded-2xl border border-dashed border-[#e4e2d9] bg-[#f8f7f3] text-center">
-                    <p className="text-xs font-semibold text-[#5f6571]">Aucun collaborateur invité pour le moment</p>
+                    <p className="text-xs font-semibold text-[#5f6571]">{S.noMembersYet}</p>
                     <p className="text-[11px] text-[#808392] mt-0.5">
-                      Cliquez sur « + Inviter un collaborateur » pour créer des accès personnalisés à votre comptable ou commercial.
+                      {S.noMembersHint}
                     </p>
                   </div>
                 )}
@@ -1581,16 +1807,16 @@ export default function SettingsPage({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 mb-3 border-b border-[#edece6]">
                 <div>
                   <h3 className="text-sm sm:text-base font-serif font-medium text-[#111522]">
-                    Qui a créé quelle facture
+                    {S.whoCreatedTitle}
                   </h3>
                   <p className="text-xs text-[#697080]">
-                    Suivi des {invoices.length} facture{invoices.length > 1 ? "s" : ""} et de leur auteur
+                    {S.whoCreatedSubtitle(invoices.length)}
                   </p>
                 </div>
               </div>
               {invoices.length === 0 ? (
                 <p className="text-xs text-[#808392] text-center py-6">
-                  Aucune facture enregistrée pour le moment.
+                  {S.noInvoicesYet}
                 </p>
               ) : (
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
@@ -1605,7 +1831,7 @@ export default function SettingsPage({
                           <span className="text-[#5f6571] truncate">{inv.clientName}</span>
                         </div>
                         <p className="text-[11px] text-[#697080] mt-0.5">
-                          Par <strong className="text-[#111522]">{inv.createdByName || activeCompany.signatory || "Titulaire du compte"}</strong>
+                          {S.byLabel} <strong className="text-[#111522]">{inv.createdByName || activeCompany.signatory || "Titulaire du compte"}</strong>
                           {inv.createdByRole ? ` · ${inv.createdByRole}` : ""}
                         </p>
                       </div>
@@ -1624,19 +1850,19 @@ export default function SettingsPage({
                 <div>
                   <h3 className="text-sm sm:text-base font-serif font-medium text-[#111522] flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                    <span>Journal d&apos;activité en temps réel</span>
+                    <span>{S.activityTitle}</span>
                   </h3>
                   <p className="text-xs text-[#697080] mt-0.5">
-                    Historique en direct de qui fait quoi sur votre espace
+                    {S.activitySubtitle}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { id: "all" as const, label: "Tout" },
-                    { id: "invoice" as const, label: "Factures" },
-                    { id: "payment" as const, label: "Paiements" },
-                    { id: "security" as const, label: "Sécurité" },
-                    { id: "settings" as const, label: "Paramètres" },
+                    { id: "all" as const, label: S.filterAll },
+                    { id: "invoice" as const, label: S.filterInvoices },
+                    { id: "payment" as const, label: S.filterPayments },
+                    { id: "security" as const, label: S.filterSecurity },
+                    { id: "settings" as const, label: S.filterSettings },
                   ].map((f) => (
                     <button
                       key={f.id}
@@ -1662,7 +1888,7 @@ export default function SettingsPage({
                 if (visibleLogs.length === 0) {
                   return (
                     <p className="text-xs text-[#808392] text-center py-6">
-                      Aucune activité enregistrée pour ce filtre.
+                      {S.noActivityForFilter}
                     </p>
                   );
                 }
@@ -1714,29 +1940,29 @@ export default function SettingsPage({
             </div>
             <form onSubmit={handleInviteMember} className="p-5 space-y-3.5 text-xs">
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1">Nom complet *</label>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1">{S.inviteFullName}</label>
                 <input
                   type="text"
                   required
-                  placeholder="Prénom Nom"
+                  placeholder={S.inviteFullName.replace(" *", "")}
                   value={inviteName}
                   onChange={(e) => setInviteName(e.target.value)}
                   className="w-full px-3 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-[#111522] font-bold focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-2 focus:ring-[#ffdc45]/35 transition"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1">Email *</label>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1">{S.inviteEmail}</label>
                 <input
                   type="email"
                   required
-                  placeholder="collaborateur@entreprise.ne"
+                  placeholder="member@company.com"
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   className="w-full px-3 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-2 focus:ring-[#ffdc45]/35 transition"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1">Rôle</label>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1">{S.inviteRole}</label>
                 <select
                   value={inviteRole}
                   onChange={(e) => setInviteRole(e.target.value as TeamMember["role"])}
@@ -1754,24 +1980,24 @@ export default function SettingsPage({
                 <div className="flex items-center justify-between">
                   <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#ffdc45] flex items-center gap-1.5">
                     <span>🔑</span>
-                    <span>Code d&apos;accès unique attribué</span>
+                    <span>{S.inviteCodeTitle}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       navigator.clipboard.writeText(inviteAccessCode);
-                      showToast(`📋 Code d'accès (${inviteAccessCode}) copié !`);
+                      showToast(`📋 ${inviteAccessCode}`);
                     }}
                     className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[#ffdc45] text-[10.5px] font-bold transition active:scale-95 cursor-pointer border border-white/15"
                   >
-                    📋 Copier
+                    📋 {S.copyBtn}
                   </button>
                 </div>
                 <div className="font-mono font-black text-white text-base tracking-widest bg-[#191f30] px-3 py-1.5 rounded-lg border border-white/10 select-all">
                   {inviteAccessCode}
                 </div>
                 <p className="text-[10px] text-[#9096a5] leading-tight">
-                  Donnez ce code d&apos;accès unique à votre collaborateur pour qu&apos;il puisse se connecter à votre espace de facturation.
+                  {S.inviteCodeDesc}
                 </p>
               </div>
 
@@ -1781,13 +2007,13 @@ export default function SettingsPage({
                   onClick={() => setIsInviteModalOpen(false)}
                   className="flex-1 py-2.5 rounded-xl border border-[#e4e2d9] text-[#5f6571] hover:bg-[#f2f0e8] font-bold active:scale-95 transition"
                 >
-                  Annuler
+                  {S.cancel}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2.5 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] font-extrabold active:scale-95 transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <span>✓ Valider & Activer le code</span>
+                  <span>{S.inviteSubmit}</span>
                 </button>
               </div>
             </form>
@@ -1808,10 +2034,10 @@ export default function SettingsPage({
                 </div>
                 <div>
                   <h3 className="text-lg font-serif font-medium text-[#111522]">
-                    Connexion Espace Collaborateur
+                    {S.codeLoginTitle}
                   </h3>
                   <p className="text-xs text-[#697080]">
-                    Accès sécurisé pour l&apos;espace de {formData.name}
+                    {S.codeLoginSubtitle(formData.name)}
                   </p>
                 </div>
               </div>

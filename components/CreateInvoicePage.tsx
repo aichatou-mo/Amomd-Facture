@@ -24,6 +24,7 @@ import InvoiceLivePreview from "./InvoiceLivePreview";
 import SuccessDialog from "./SuccessDialog";
 import { downloadInvoicePdf } from "@/lib/invoice-pdf";
 import { useTranslation, formatMoneyLang, localizeDigits } from "@/lib/i18n";
+import { getCreateInvoiceLabels } from "@/lib/invoice-i18n";
 
 export interface SaveInvoiceOptions {
   navigateTo?: "invoices" | "invoice-detail" | "stay";
@@ -71,6 +72,8 @@ export default function CreateInvoicePage({
   onGoToClients,
 }: CreateInvoicePageProps) {
   const { t, lang } = useTranslation();
+  const UI = getCreateInvoiceLabels(lang);
+  const isEn = lang === "en";
   const [mounted, setMounted] = useState(false);
   const [bypassSetupGate, setBypassSetupGate] = useState(false);
 
@@ -868,13 +871,17 @@ export default function CreateInvoicePage({
 
           <div className="space-y-2">
             <h1 className="font-serif text-xl sm:text-2xl font-medium text-[#111522] tracking-tight">
-              Personnalisez d&apos;abord votre facture
+              {isEn ? "Customize your invoice first" : "Personnalisez d'abord votre facture"}
             </h1>
             <p className="text-xs sm:text-sm text-[#5f6571] leading-relaxed">
-              Avant de créer votre première facture, configurez les informations de votre entreprise dans les paramètres (nom légal, logo, adresse, téléphone, NIF/RCCM et modèle de facture).
+              {isEn
+                ? "Before creating your first invoice, configure your company details in Settings (legal name, logo, address, phone, NIF/RCCM and invoice template)."
+                : "Avant de créer votre première facture, configurez les informations de votre entreprise dans les paramètres (nom légal, logo, adresse, téléphone, NIF/RCCM et modèle de facture)."}
             </p>
             <p className="text-xs text-[#697080] leading-relaxed">
-              Une fois enregistrées, toutes vos coordonnées et votre mise en page apparaîtront automatiquement sur vos factures et à l&apos;impression.
+              {isEn
+                ? "Once saved, all your details and layout will automatically appear on your invoices and printouts."
+                : "Une fois enregistrées, toutes vos coordonnées et votre mise en page apparaîtront automatiquement sur vos factures et à l'impression."}
             </p>
           </div>
 
@@ -885,7 +892,7 @@ export default function CreateInvoicePage({
               className="w-full py-3.5 px-5 rounded-xl bg-[#ffdc45] hover:bg-[#ffe879] text-[#111522] text-sm font-extrabold shadow-md shadow-[#ffdc45]/25 transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>⚙️</span>
-              <span>Cliquez ici pour personnaliser ma facture</span>
+              <span>{isEn ? "Click here to customize my invoice" : "Cliquez ici pour personnaliser ma facture"}</span>
             </button>
 
             <button
@@ -893,7 +900,7 @@ export default function CreateInvoicePage({
               onClick={() => setBypassSetupGate(true)}
               className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-[#697080] hover:text-[#111522] hover:bg-[#f8f7f3] transition cursor-pointer"
             >
-              Continuer vers le formulaire sans configurer
+              {isEn ? "Continue to form without configuring" : "Continuer vers le formulaire sans configurer"}
             </button>
           </div>
         </div>
@@ -917,24 +924,24 @@ export default function CreateInvoicePage({
       {
         type: "doit",
         stepNum: "01",
-        title: "Facture standard (Doit)",
-        desc: "Facture commerciale définitive pour une vente de produits ou une prestation de services.",
+        title: UI.typeDoitTitle,
+        desc: UI.typeDoitDesc,
         prefix: "FAC-",
         badgeBg: "bg-[#fff0a6] text-[#453700] border-[#ffe36a]",
       },
       {
         type: "avoir",
         stepNum: "02",
-        title: "Facture d'Avoir",
-        desc: "Document rectificatif suite à un retour de marchandises, une remise ou une annulation.",
-        prefix: "AVOIR-",
+        title: UI.typeAvoirTitle,
+        desc: UI.typeAvoirDesc,
+        prefix: isEn ? "CN-" : "AVOIR-",
         badgeBg: "bg-[#dce6ff] text-[#111522] border-[#c6d1ff]",
       },
       {
         type: "proforma",
         stepNum: "03",
-        title: "Facture Proforma",
-        desc: "Devis chiffré et offre commerciale prévisionnelle avant validation client.",
+        title: UI.typeProformaTitle,
+        desc: UI.typeProformaDesc,
         prefix: "PRO-",
         badgeBg: "bg-[#d9f0df] text-[#285b35] border-[#b9dfc8]",
       },
@@ -946,10 +953,10 @@ export default function CreateInvoicePage({
         <div className="flex items-center justify-between gap-4 pb-1">
           <div>
             <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#111522] tracking-tight">
-              Choisissez le type de facture
+              {UI.chooseTypeTitle}
             </h1>
             <p className="text-xs sm:text-sm text-[#697080] mt-1">
-              Sélectionnez le document à émettre pour ouvrir directement le formulaire de saisie.
+              {UI.chooseTypeSubtitle}
             </p>
           </div>
           <button
@@ -1019,7 +1026,7 @@ export default function CreateInvoicePage({
                 className="text-xs font-semibold text-[#5f6571] hover:text-[#111522] flex items-center gap-1 transition active:scale-95"
               >
                 <span>←</span>
-                <span>Changer de type</span>
+                <span>{UI.changeType}</span>
               </button>
             ) : (
               <button
@@ -1033,16 +1040,16 @@ export default function CreateInvoicePage({
             )}
             <span className="text-[#dcdbd4]">•</span>
             <span className="text-xs font-bold text-[#a18400]">
-              {invoiceType === "doit" && "Facture de vente standard (Doit)"}
-              {invoiceType === "avoir" && "Facture d'Avoir rectificative"}
-              {invoiceType === "proforma" && "Facture Proforma / Devis"}
+              {invoiceType === "doit" && UI.badgeDoit}
+              {invoiceType === "avoir" && UI.badgeAvoir}
+              {invoiceType === "proforma" && UI.badgeProforma}
             </span>
           </div>
 
           <h1 className="font-serif text-xl sm:text-2xl font-medium text-[#111522] tracking-tight">
             {editingInvoice
-              ? `Modifier la facture ${editingInvoice.number}`
-              : "Nouvelle facture"}
+              ? UI.editInvoiceTitle(editingInvoice.number)
+              : UI.newInvoiceTitle}
           </h1>
         </div>
 
@@ -1083,7 +1090,7 @@ export default function CreateInvoicePage({
                 issuerCompany.city || "",
               ]
                 .filter(Boolean)
-                .join(" · ") || "Coordonnées issues de vos paramètres"}
+                .join(" · ") || UI.settingsDetailsFallback}
             </p>
           </div>
         </div>
@@ -1093,7 +1100,7 @@ export default function CreateInvoicePage({
             onClick={onGoToSettings}
             className="text-[11px] font-bold text-[#111522] bg-[#f8f7f3] hover:bg-[#f2f0e8] border border-[#e4e2d9] px-3 py-1.5 rounded-xl transition active:scale-95 self-start sm:self-auto shrink-0 cursor-pointer"
           >
-            ⚙️ Modifier mes infos
+            {UI.editCompanyInfo}
           </button>
         )}
       </div>
@@ -1123,7 +1130,7 @@ export default function CreateInvoicePage({
               : "text-[#5f6571] hover:text-[#111522]"
           }`}
         >
-          Saisie de la facture
+          {UI.tabForm}
         </button>
         <button
           type="button"
@@ -1134,7 +1141,7 @@ export default function CreateInvoicePage({
               : "text-[#5f6571] hover:text-[#111522]"
           }`}
         >
-          Aperçu du document
+          {UI.tabPreview}
         </button>
       </div>
 
@@ -1151,20 +1158,20 @@ export default function CreateInvoicePage({
             <div className="bg-white p-5 sm:p-6 rounded-3xl border border-[#c6d1ff] shadow-[0_6px_24px_-6px_rgba(17,21,34,0.06)] space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-extrabold text-[#111522]">
-                  Référence & Motif de l&apos;Avoir
+                  {UI.avoirSectionTitle}
                 </h2>
                 <span className="text-[11px] font-mono font-bold text-[#111522] bg-[#dce6ff] px-2.5 py-0.5 rounded-full border border-[#c6d1ff]">
-                  Facture rectificative
+                  {UI.avoirBadge}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                    N° de facture d&apos;origine
+                    {UI.origInvoiceLabel}
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex : FAC-2026-1024"
+                    placeholder={UI.origInvoicePlaceholder}
                     value={originalInvoiceRef}
                     onChange={(e) => setOriginalInvoiceRef(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm font-mono font-semibold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
@@ -1172,11 +1179,11 @@ export default function CreateInvoicePage({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                    Motif de l&apos;avoir
+                    {UI.avoirReasonLabel}
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex : Retour de marchandises, remise..."
+                    placeholder={UI.avoirReasonPlaceholder}
                     value={avoirReason}
                     onChange={(e) => setAvoirReason(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
@@ -1191,10 +1198,10 @@ export default function CreateInvoicePage({
             <div className="bg-white p-5 sm:p-6 rounded-3xl border border-[#ffe36a] shadow-[0_6px_24px_-6px_rgba(17,21,34,0.06)] space-y-3.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-extrabold text-[#111522]">
-                  Validité de la Facture Proforma
+                  {UI.proformaValidityTitle}
                 </h2>
                 <span className="text-[11px] font-mono font-bold text-[#453700] bg-[#fff0a6] px-2.5 py-0.5 rounded-full border border-[#ffe36a]">
-                  Offre chiffrée
+                  {UI.proformaBadge}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1209,7 +1216,7 @@ export default function CreateInvoicePage({
                         : "bg-[#f8f7f3] text-[#5f6571] border border-[#e4e2d9] hover:bg-[#f2f0e8]"
                     }`}
                   >
-                    {days} jours
+                    {days} {UI.days}
                   </button>
                 ))}
               </div>
@@ -1223,7 +1230,7 @@ export default function CreateInvoicePage({
                 htmlFor="invoice-client-select"
                 className="font-serif text-lg font-medium text-[#111522]"
               >
-                Client destinataire
+                {t.clientRecipient || "Client destinataire"}
               </label>
               {onGoToClients && (
                 <button
@@ -1231,7 +1238,7 @@ export default function CreateInvoicePage({
                   onClick={onGoToClients}
                   className="text-xs font-semibold text-slate-600 hover:text-[#111522] underline underline-offset-2 transition cursor-pointer shrink-0"
                 >
-                  + Gérer mes clients
+                  {UI.manageCustomers}
                 </button>
               )}
             </div>
@@ -1244,7 +1251,7 @@ export default function CreateInvoicePage({
                 className="w-full px-4 py-3 min-h-[46px] bg-[#f8f7f3] border border-[#e4e2d9] rounded-2xl text-base sm:text-sm font-semibold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition cursor-pointer"
               >
                 <option value="" disabled>
-                  — Sélectionner un client —
+                  {UI.selectCustomerPlaceholder}
                 </option>
                 {isEditingFallbackClient && editingInvoice && (
                   <option value={EDITING_CLIENT_ID}>
@@ -1262,7 +1269,7 @@ export default function CreateInvoicePage({
             ) : (
               <div className="p-4 rounded-2xl bg-[#f8f7f3] border border-[#e8e7e2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <p className="text-xs sm:text-sm text-[#5f6571]">
-                  Aucun client enregistré. Créez d&apos;abord votre client dans la page Clients.
+                  {UI.noCustomersYet}
                 </p>
                 {onGoToClients && (
                   <button
@@ -1270,7 +1277,7 @@ export default function CreateInvoicePage({
                     onClick={onGoToClients}
                     className="px-4 py-2.5 rounded-xl bg-[#181B2C] hover:bg-[#0F1220] text-white text-xs font-semibold transition active:scale-[0.98] shrink-0 cursor-pointer"
                   >
-                    Ajouter un client
+                    {UI.addCustomerBtn}
                   </button>
                 )}
               </div>
@@ -1280,13 +1287,13 @@ export default function CreateInvoicePage({
           {/* CARTE 2 : INFORMATIONS DE LA FACTURE */}
           <div className="bg-white p-5 sm:p-7 rounded-3xl border border-[#e8e7e2] shadow-[0_6px_24px_-6px_rgba(17,21,34,0.04)] space-y-5">
             <h2 className="font-serif text-lg font-medium text-[#111522]">
-              Informations générales
+              {UI.generalInfoTitle}
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                  Numéro de facture
+                  {t.invoiceNumberCol || (isEn ? "Invoice number" : "Numéro de facture")}
                 </label>
                 <input
                   type="text"
@@ -1298,26 +1305,26 @@ export default function CreateInvoicePage({
 
               <div>
                 <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                  Mode de paiement
+                  {t.paymentMode || (isEn ? "Payment method" : "Mode de paiement")}
                 </label>
                 <select
                   value={paymentMethod || "Au choix"}
                   onChange={(e) => setPaymentMethod(e.target.value as PaymentMethodType)}
                   className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm font-semibold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition cursor-pointer"
                 >
-                  <option value="Au choix">Au choix du client</option>
+                  <option value="Au choix">{UI.payChoice}</option>
                   <option value="Mobile Money">Mobile Money (Airtel, Moov, MyNita, Amanata)</option>
-                  <option value="Espèces (Cash / Liquidités)">Espèces</option>
-                  <option value="Virement bancaire">Virement bancaire</option>
-                  <option value="Chèque">Chèque</option>
-                  <option value="Carte Bancaire">Carte Bancaire</option>
-                  <option value="Carte de Crédit">Carte de Crédit</option>
+                  <option value="Espèces (Cash / Liquidités)">{UI.payCash}</option>
+                  <option value="Virement bancaire">{UI.payTransfer}</option>
+                  <option value="Chèque">{UI.payCheck}</option>
+                  <option value="Carte Bancaire">{UI.payBankCard}</option>
+                  <option value="Carte de Crédit">{UI.payCreditCard}</option>
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                  Date d&apos;émission
+                  {t.issueDate || (isEn ? "Issue date" : "Date d'émission")}
                 </label>
                 <input
                   type="date"
@@ -1329,7 +1336,7 @@ export default function CreateInvoicePage({
 
               <div>
                 <label className="block text-xs font-semibold text-[#5f6571] mb-1.5">
-                  Date d&apos;échéance
+                  {t.dueDate || (isEn ? "Due date" : "Date d'échéance")}
                 </label>
                 <input
                   type="date"
@@ -1340,9 +1347,11 @@ export default function CreateInvoicePage({
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-[#5f6571] mb-1.5 flex items-center justify-between">
-                  <span>Objet / Désignation de la facture</span>
-                  <span className="text-[11px] text-[#808392] font-normal">Synonyme de la prestation / fourniture</span>
+                <label className="block text-xs font-semibold text-[#5f6571] mb-1.5 flex items-center justify-between gap-2">
+                  <span>{UI.subjectLabel}</span>
+                  <span className="text-[11px] text-[#808392] font-normal hidden sm:inline">
+                    {UI.subjectHint}
+                  </span>
                 </label>
                 <input
                   type="text"
@@ -1354,7 +1363,7 @@ export default function CreateInvoicePage({
                       handleUpdateItem(items[0].id, "description", val);
                     }
                   }}
-                  placeholder="Ex : Fourniture de sacs de ciment, Session de formation, Transport de vivres..."
+                  placeholder={UI.subjectPlaceholder}
                   className="w-full px-4 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-sm text-[#111522] placeholder-[#808392] focus:bg-white focus:outline-none focus:border-[#111522] focus:ring-4 focus:ring-[#ffdc45]/20 transition"
                 />
               </div>
@@ -1366,10 +1375,10 @@ export default function CreateInvoicePage({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="font-serif text-lg font-medium text-[#111522]">
-                  Détail des prestations
+                  {UI.serviceDetailsTitle}
                 </h2>
                 <p className="text-xs text-[#697080] mt-0.5">
-                  Ajoutez vos articles ou services facturés en FCFA.
+                  {UI.serviceDetailsSubtitle}
                 </p>
               </div>
               <button
@@ -1378,7 +1387,7 @@ export default function CreateInvoicePage({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111522] hover:bg-[#191f30] text-white text-xs font-bold transition active:scale-95 shrink-0 cursor-pointer"
               >
                 <IconPlus className="w-3.5 h-3.5 text-[#ffdc45]" />
-                <span>Ajouter une ligne</span>
+                <span>{UI.addLineBtn}</span>
               </button>
             </div>
 
@@ -1398,7 +1407,7 @@ export default function CreateInvoicePage({
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-mono font-bold text-[#5f6571]">
-                        Ligne {index + 1}
+                        {UI.lineLabel(index + 1)}
                       </span>
                       {items.length > 1 && (
                         <button
@@ -1407,7 +1416,7 @@ export default function CreateInvoicePage({
                           className="text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
                         >
                           <IconTrash className="w-3.5 h-3.5" />
-                          <span>Retirer</span>
+                          <span>{UI.removeLine}</span>
                         </button>
                       )}
                     </div>
@@ -1415,7 +1424,7 @@ export default function CreateInvoicePage({
                     <div className="space-y-3">
                       <div>
                         <label className="block text-[11px] font-semibold text-[#5f6571] mb-1">
-                          Désignation
+                          {UI.descriptionLabel}
                         </label>
                         <input
                           type="text"
@@ -1423,7 +1432,7 @@ export default function CreateInvoicePage({
                           onChange={(e) =>
                             handleUpdateItem(item.id, "description", e.target.value)
                           }
-                          placeholder="Description du produit ou de la prestation"
+                          placeholder={UI.descriptionPlaceholder}
                           className="w-full px-3.5 py-2.5 bg-white border border-[#e4e2d9] rounded-xl text-base sm:text-sm text-[#111522] placeholder-[#808392] focus:outline-none focus:border-[#111522] transition"
                         />
                       </div>
@@ -1431,7 +1440,7 @@ export default function CreateInvoicePage({
                       <div className="grid grid-cols-3 gap-2.5">
                         <div>
                           <label className="block text-[11px] font-semibold text-[#5f6571] mb-1">
-                            Unité
+                            {UI.unitLabel}
                           </label>
                           <input
                             type="text"
@@ -1439,14 +1448,14 @@ export default function CreateInvoicePage({
                             onChange={(e) =>
                               handleUpdateItem(item.id, "unit", e.target.value)
                             }
-                            placeholder="Unité..."
+                            placeholder={UI.unitPlaceholder}
                             className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl text-sm font-medium text-[#111522] focus:outline-none focus:border-[#111522] transition"
                           />
                         </div>
 
                         <div>
                           <label className="block text-[11px] font-semibold text-[#5f6571] mb-1">
-                            Quantité
+                            {UI.qtyLabel}
                           </label>
                           <input
                             type="number"
@@ -1462,7 +1471,7 @@ export default function CreateInvoicePage({
 
                         <div>
                           <label className="block text-[11px] font-semibold text-[#5f6571] mb-1">
-                            P.U. (FCFA)
+                            {UI.unitPriceLabel}
                           </label>
                           <input
                             type="number"
@@ -1482,7 +1491,7 @@ export default function CreateInvoicePage({
                       <div className="pt-1 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-semibold text-[#5f6571]">
-                            Réductions sur cette ligne (en cascade)
+                            {UI.lineDiscountsLabel}
                           </span>
                           <div className="flex items-center gap-1.5">
                             <button
@@ -1490,14 +1499,14 @@ export default function CreateInvoicePage({
                               onClick={() => handleAddLineReduction(item.id, "remise")}
                               className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#111522] hover:text-white border border-[#dcdbd4] text-[#111522] text-[11px] font-bold transition active:scale-95 cursor-pointer"
                             >
-                              + Remise
+                              {UI.addDiscountBtn}
                             </button>
                             <button
                               type="button"
                               onClick={() => handleAddLineReduction(item.id, "escompte")}
                               className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#111522] hover:text-white border border-[#dcdbd4] text-[#111522] text-[11px] font-bold transition active:scale-95 cursor-pointer"
                             >
-                              + Escompte
+                              {UI.addCashDiscountBtn}
                             </button>
                           </div>
                         </div>
@@ -1582,10 +1591,10 @@ export default function CreateInvoicePage({
                       <span className="text-[#697080]">
                         {lineCalc.totalReductionAmount > 0 ? (
                           <span>
-                            Brut <span className="font-mono">{formatFCFA(lineCalc.lineBrut)}</span> → Net HT ligne
+                            {UI.grossWord} <span className="font-mono">{formatFCFA(lineCalc.lineBrut)}</span> → {UI.lineNetHT}
                           </span>
                         ) : (
-                          "Montant HT de la ligne"
+                          UI.lineAmountHT
                         )}
                       </span>
                       <span className="font-mono font-extrabold text-[#111522] text-sm">
@@ -1607,7 +1616,9 @@ export default function CreateInvoicePage({
                 onClick={() => setShowAdvancedDeductions(!showAdvancedDeductions)}
                 className="w-full py-2 px-3 rounded-2xl bg-[#f8f7f3] hover:bg-[#f2f0e8] border border-[#e4e2d9] text-xs font-bold text-[#111522] flex items-center justify-between transition cursor-pointer"
               >
-                <span>Remise, Transport, Escompte, Avance & Précompte (Optionnel)</span>
+                <span>
+                  {UI.deductionsToggle}
+                </span>
                 <span className="font-mono text-[#5f6571] text-sm">
                   {showAdvancedDeductions ? "−" : "+"}
                 </span>
@@ -1620,10 +1631,10 @@ export default function CreateInvoicePage({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="font-bold text-[#111522] block">
-                          Remises commerciales en cascade (%)
+                          {UI.cascadingDiscountsTitle}
                         </span>
                         <span className="text-[10.5px] text-[#697080]">
-                          Calculées successivement par cascade (jamais additionnées).
+                          {UI.cascadingDiscountsDesc}
                         </span>
                       </div>
                       <button
@@ -1631,7 +1642,7 @@ export default function CreateInvoicePage({
                         onClick={() => setCascadeDiscountRates((prev) => [...prev, 0])}
                         className="px-2.5 py-1.5 rounded-lg bg-[#111522] hover:bg-[#191f30] text-[#ffdc45] text-[11px] font-bold transition active:scale-95 cursor-pointer"
                       >
-                        + Ajouter remise en cascade
+                        {UI.addCascadingDiscountBtn}
                       </button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1677,7 +1688,7 @@ export default function CreateInvoicePage({
                   </div>
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      Transport / Frais de port HT (FCFA)
+                      {UI.shippingLabel}
                     </label>
                     <input
                       type="number"
@@ -1691,7 +1702,7 @@ export default function CreateInvoicePage({
                   </div>
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      Escompte de règlement (%)
+                      {UI.cashDiscountRateLabel}
                     </label>
                     <input
                       type="number"
@@ -1706,7 +1717,7 @@ export default function CreateInvoicePage({
                   </div>
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      Acompte / Avance versée (FCFA)
+                      {UI.advancePaidLabel}
                     </label>
                     <input
                       type="number"
@@ -1720,7 +1731,7 @@ export default function CreateInvoicePage({
                   </div>
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      Précompte fiscal / ISB (%)
+                      {UI.withholdingRateLabel}
                     </label>
                     <input
                       type="number"
@@ -1728,14 +1739,14 @@ export default function CreateInvoicePage({
                       max="100"
                       step="0.5"
                       value={precompteRate || ""}
-                      placeholder="Ex : 0, 2, 5"
+                      placeholder={UI.withholdingPlaceholder}
                       onChange={(e) => setPrecompteRate(Number(e.target.value) || 0)}
                       className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl font-mono font-bold text-[#111522] focus:outline-none focus:border-[#111522]"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      Consignation d&apos;emballages (FCFA)
+                      {UI.depositLabel}
                     </label>
                     <input
                       type="number"
@@ -1859,7 +1870,9 @@ export default function CreateInvoicePage({
                 onClick={() => setShowOrderRefs(!showOrderRefs)}
                 className="w-full py-2 px-3 rounded-2xl bg-[#f8f7f3] hover:bg-[#f2f0e8] border border-[#e4e2d9] text-xs font-bold text-[#111522] flex items-center justify-between transition cursor-pointer"
               >
-                <span>Références Bon de Commande / Contrat / Compte (Optionnel)</span>
+                <span>
+                  {UI.orderRefsToggle}
+                </span>
                 <span className="font-mono text-[#5f6571] text-sm">
                   {showOrderRefs ? "−" : "+"}
                 </span>
@@ -1869,49 +1882,49 @@ export default function CreateInvoicePage({
                 <div className="p-4 rounded-2xl bg-[#f8f7f3] border border-[#e8e7e2] grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs animate-fade-in">
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      N° Bon de Commande (PO)
+                      {UI.poLabel}
                     </label>
                     <input
                       type="text"
                       value={poNumber}
                       onChange={(e) => setPoNumber(e.target.value)}
-                      placeholder="Optionnel"
+                      placeholder={UI.optionalPlaceholder}
                       className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl font-mono text-[#111522] focus:outline-none focus:border-[#111522]"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      N° de Contrat / Marché
+                      {UI.contractLabel}
                     </label>
                     <input
                       type="text"
                       value={contractNumber}
                       onChange={(e) => setContractNumber(e.target.value)}
-                      placeholder="Optionnel"
+                      placeholder={UI.optionalPlaceholder}
                       className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl font-mono text-[#111522] focus:outline-none focus:border-[#111522]"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      N° Fournisseur (Vendor ID)
+                      {UI.vendorLabel}
                     </label>
                     <input
                       type="text"
                       value={vendorNumber}
                       onChange={(e) => setVendorNumber(e.target.value)}
-                      placeholder="Optionnel"
+                      placeholder={UI.optionalPlaceholder}
                       className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl font-mono text-[#111522] focus:outline-none focus:border-[#111522]"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-[#5f6571] mb-1">
-                      Référence LTI / Livraison
+                      {UI.ltiLabel}
                     </label>
                     <input
                       type="text"
                       value={ltiNumber}
                       onChange={(e) => setLtiNumber(e.target.value)}
-                      placeholder="Optionnel"
+                      placeholder={UI.optionalPlaceholder}
                       className="w-full px-3 py-2 bg-white border border-[#e4e2d9] rounded-xl font-mono text-[#111522] focus:outline-none focus:border-[#111522]"
                     />
                   </div>
@@ -1925,10 +1938,10 @@ export default function CreateInvoicePage({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <label className="block text-sm font-extrabold text-[#111522]">
-                  TVA variable (%)
+                  {UI.variableVatLabel}
                 </label>
                 <p className="text-xs text-[#697080]">
-                  Modifiez le taux de TVA en direct pour recalculer les totaux
+                  {UI.variableVatDesc}
                 </p>
               </div>
               <div className="relative w-28 shrink-0">
@@ -1974,7 +1987,7 @@ export default function CreateInvoicePage({
             {/* Décompte financier en direct (ordre comptable OHADA pur, sans mélange de remise de ligne) */}
             <div className="p-4 rounded-2xl bg-[#f8f7f3] border border-[#e8e7e2] space-y-2 text-xs">
               <div className="flex justify-between text-[#5f6571]">
-                <span>Brut HT</span>
+                <span>{UI.subtotalHT}</span>
                 <span className="font-mono font-bold text-[#111522]">
                   {formatFCFA(totals.rawSubtotalHT)}
                 </span>
@@ -2049,14 +2062,14 @@ export default function CreateInvoicePage({
               )}
 
               <div className="flex justify-between text-[#5f6571]">
-                <span>TVA ({taxRate}%)</span>
+                <span>{UI.vatLabel(taxRate)}</span>
                 <span className="font-mono font-bold text-[#111522]">
                   + {formatFCFA(totals.taxAmount)}
                 </span>
               </div>
 
               <div className="flex justify-between text-[#111522] font-bold pt-1.5 border-t border-[#e8e7e2]">
-                <span>Montant TTC</span>
+                <span>{UI.totalTTC}</span>
                 <span className="font-mono">{formatFCFA(totals.totalTTC)}</span>
               </div>
 
@@ -2081,10 +2094,10 @@ export default function CreateInvoicePage({
               <div className="pt-2.5 mt-1 border-t-2 border-[#e8e7e2] bg-[#111522] text-white px-3.5 py-2.5 rounded-xl flex items-center justify-between">
                 <span className="text-sm font-extrabold text-white">
                   {invoiceType === "avoir"
-                    ? "Net à déduire"
+                    ? UI.netCredit
                     : invoiceType === "proforma"
-                    ? "Montant Proforma Net"
-                    : "Net à payer"}
+                    ? UI.netProforma
+                    : UI.netPayable}
                 </span>
                 <span className="text-lg sm:text-xl font-black font-mono text-[#ffdc45] whitespace-nowrap">
                   {formatFCFA(totals.netToPay)}
@@ -2110,7 +2123,7 @@ export default function CreateInvoicePage({
                 onClick={() => handleSave("brouillon")}
                 className="px-4 py-3 rounded-xl border border-[#e4e2d9] bg-[#f8f7f3] hover:bg-[#f2f0e8] text-[#111522] text-xs font-bold transition active:scale-95 disabled:opacity-50 text-center cursor-pointer"
               >
-                Enregistrer comme brouillon
+                {UI.saveDraft}
               </button>
 
               <button
@@ -2122,10 +2135,10 @@ export default function CreateInvoicePage({
                 <IconCheck className="w-4 h-4 text-[#111522]" />
                 <span>
                   {isSaving
-                    ? "Enregistrement..."
+                    ? UI.saving
                     : editingInvoice
-                    ? "Enregistrer les modifications"
-                    : "Enregistrer la facture"}
+                    ? UI.saveChanges
+                    : UI.saveInvoice}
                 </span>
               </button>
             </div>
@@ -2142,10 +2155,10 @@ export default function CreateInvoicePage({
           <div className="bg-white px-4 py-3 rounded-2xl border border-[#e8e7e2] shadow-sm flex flex-wrap items-center justify-between gap-2 no-print">
             <div className="flex items-center gap-1.5 flex-wrap">
               {[
-                { id: "tpl-1", label: "Standard" },
-                { id: "tpl-2", label: "Moderne" },
-                { id: "tpl-3", label: "Entreprise" },
-                { id: "tpl-4", label: "Épuré" },
+                { id: "tpl-1", label: UI.tplStandard },
+                { id: "tpl-2", label: UI.tplModern },
+                { id: "tpl-3", label: UI.tplCorporate },
+                { id: "tpl-4", label: UI.tplMinimal },
               ].map((tpl) => (
                 <button
                   key={tpl.id}
@@ -2167,19 +2180,19 @@ export default function CreateInvoicePage({
                 type="button"
                 onClick={handlePrint}
                 className="px-3 py-1.5 rounded-xl border border-[#e4e2d9] bg-white hover:bg-[#f8f7f3] text-[#111522] text-xs font-bold transition active:scale-95 flex items-center gap-1.5 cursor-pointer"
-                title="Imprimer directement"
+                title={t.printInvoice || "Imprimer"}
               >
                 <IconPrinter className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Imprimer</span>
+                <span className="hidden sm:inline">{t.printInvoice || "Imprimer"}</span>
               </button>
               <button
                 type="button"
                 onClick={handleDownloadPdf}
                 className="px-3 py-1.5 rounded-xl bg-[#111522] hover:bg-[#191f30] text-white text-xs font-bold transition active:scale-95 flex items-center gap-1.5 shadow-sm cursor-pointer"
-                title="Télécharger en PDF"
+                title={t.downloadPDF || "Télécharger PDF"}
               >
                 <IconDownload className="w-3.5 h-3.5 text-[#ffdc45]" />
-                <span className="hidden sm:inline">Télécharger PDF</span>
+                <span className="hidden sm:inline">{t.downloadPDF || "Télécharger PDF"}</span>
               </button>
             </div>
           </div>

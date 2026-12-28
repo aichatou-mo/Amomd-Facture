@@ -47,6 +47,107 @@ export default function Sidebar({
 }: SidebarProps) {
   const { t, lang } = useTranslation();
 
+  const helpLabels = (() => {
+    switch (lang) {
+      case "en":
+        return {
+          subtitle: "How can we help you today?",
+          whatsapp: "Chat on WhatsApp",
+          call: "Call support",
+          email: "Send an email",
+          faq: "Visit Help Center & FAQ",
+          close: "Close",
+          closeAria: "Close",
+          guideAlert:
+            "AMOMD FACTURE Quick Guide:\n\n1. Create: Click '+ New invoice' then choose Standard, Credit Note or Proforma.\n2. VAT: Customize the tax rate with instant OHADA calculations.\n3. Export: Official A4 PDF download or direct WhatsApp share.\n4. Support: Available 7/7 at +227 77 06 38 37.",
+        };
+      case "ha":
+        return {
+          subtitle: "Me za mu iya taimaka maka da shi?",
+          whatsapp: "Yi hira a WhatsApp",
+          call: "Kira tallafi",
+          email: "Aika imel",
+          faq: "Ziyarci Cibiyar Taimako & FAQ",
+          close: "Rufe",
+          closeAria: "Rufe",
+          guideAlert:
+            "Jagoran gaggawa na AMOMD FACTURE:\n\n1. Ƙirƙira: Danna '+ Sabuwar faktora' sannan ka zaɓi nau'i.\n2. TVA: Zaka iya canja adadin haraji kai tsaye.\n3. Fitarwa: Sauke PDF ko aika ta WhatsApp.\n4. Tallafi: Akwai mu 7/7 a +227 77 06 38 37.",
+        };
+      case "ar":
+        return {
+          subtitle: "كيف يمكننا مساعدتك اليوم؟",
+          whatsapp: "تحدث عبر واتساب",
+          call: "الاتصال بالدعم",
+          email: "إرسال بريد إلكتروني",
+          faq: "زيارة مركز المساعدة والأسئلة الشائعة",
+          close: "إغلاق",
+          closeAria: "إغلاق",
+          guideAlert:
+            "دليل AMOMD FACTURE السريع:\n\n1. الإنشاء: انقر على '+ فاتورة جديدة' ثم اختر النوع.\n2. الضريبة: نسبة قابلة للتخصيص مع حساب فوري.\n3. التصدير: تحميل PDF رسمي A4 أو مشاركة عبر واتساب.\n4. الدعم: متاح طوال الأسبوع على +227 77 06 38 37.",
+        };
+      case "es":
+        return {
+          subtitle: "¿Cómo podemos ayudarte?",
+          whatsapp: "Chatear por WhatsApp",
+          call: "Llamar a soporte",
+          email: "Enviar un correo",
+          faq: "Visitar el centro de ayuda y FAQ",
+          close: "Cerrar",
+          closeAria: "Cerrar",
+          guideAlert:
+            "Guía rápida AMOMD FACTURE:\n\n1. Crear: Haz clic en '+ Nueva factura' y elige el tipo.\n2. IVA: Tasa personalizable con cálculo instantáneo.\n3. Exportar: PDF oficial A4 o compartir por WhatsApp.\n4. Soporte: 7/7 en +227 77 06 38 37.",
+        };
+      case "pt":
+        return {
+          subtitle: "Como podemos ajudar?",
+          whatsapp: "Conversar no WhatsApp",
+          call: "Ligar para o suporte",
+          email: "Enviar um email",
+          faq: "Visitar centro de ajuda e FAQ",
+          close: "Fechar",
+          closeAria: "Fechar",
+          guideAlert:
+            "Guia rápido AMOMD FACTURE:\n\n1. Criar: Clique em '+ Nova fatura' e escolha o tipo.\n2. IVA: Taxa personalizável com cálculo instantâneo.\n3. Exportar: PDF oficial A4 ou partilhar via WhatsApp.\n4. Suporte: 7/7 no +227 77 06 38 37.",
+        };
+      case "de":
+        return {
+          subtitle: "Wie können wir Ihnen helfen?",
+          whatsapp: "Auf WhatsApp chatten",
+          call: "Support anrufen",
+          email: "E-Mail senden",
+          faq: "Hilfezentrum & FAQ besuchen",
+          close: "Schließen",
+          closeAria: "Schließen",
+          guideAlert:
+            "AMOMD FACTURE Kurzanleitung:\n\n1. Erstellen: Klicken Sie auf '+ Neue Rechnung'.\n2. MwSt.: Anpassbarer Steuersatz mit Sofortberechnung.\n3. Export: Offizielles A4-PDF oder WhatsApp-Versand.\n4. Support: 7 Tage/Woche unter +227 77 06 38 37.",
+        };
+      case "zh":
+        return {
+          subtitle: "我们可以为您提供什么帮助？",
+          whatsapp: "通过 WhatsApp 联系",
+          call: "致电客服支持",
+          email: "发送电子邮件",
+          faq: "访问帮助中心与常见问题",
+          close: "关闭",
+          closeAria: "关闭",
+          guideAlert:
+            "AMOMD FACTURE 快速指南：\n\n1. 创建：点击“+ 新建发票”并选择类型。\n2. 税率：可自定义增值税率并实时计算。\n3. 导出：下载官方 A4 PDF 或通过 WhatsApp 分享。\n4. 支持：全周服务 +227 77 06 38 37。",
+        };
+      default:
+        return {
+          subtitle: "Que pouvons-nous faire pour vous ?",
+          whatsapp: "Discuter sur WhatsApp",
+          call: "Appeler le support",
+          email: "Envoyer un email",
+          faq: "Visiter le site d'aide & FAQ",
+          close: "Fermer",
+          closeAria: "Fermer",
+          guideAlert:
+            "Guide rapide AMOMD FACTURE :\n\n1. Création : Cliquez sur '+ Nouvelle facture' puis choisissez Doit, Avoir ou Proforma.\n2. TVA : Taux personnalisable sur chaque ligne et calcul OHADA instantané.\n3. Téléchargement : Export PDF officiel A4 ou partage direct sur WhatsApp.\n4. Support : Joignable 7j/7 au +227 77 06 38 37.",
+        };
+    }
+  })();
+
   const mainNav: NavItem[] = [
     { id: "dashboard", label: t.dashboard || "Tableau de bord", icon: IconDashboard },
     { id: "invoices", label: t.invoices || "Factures", icon: IconInvoices, count: String(invoicesCount) },
@@ -242,7 +343,7 @@ export default function Sidebar({
               type="button"
               onClick={() => setShowHelpModal(false)}
               className="absolute top-4 right-4 p-2 rounded-xl text-[#697080] hover:text-[#111522] hover:bg-[#e9e7df] transition active:scale-95 cursor-pointer"
-              aria-label="Fermer"
+              aria-label={helpLabels.closeAria}
             >
               <IconClose className="w-5 h-5" />
             </button>
@@ -259,7 +360,7 @@ export default function Sidebar({
                 {t.greetingHello || "Bonjour"}, {userName && userName !== "Utilisateur" ? userName : "AMOMD"}
               </h2>
               <p className="text-xs sm:text-sm text-[#697080] font-medium mt-1">
-                Que pouvons-nous faire pour vous ?
+                {helpLabels.subtitle}
               </p>
             </div>
 
@@ -281,7 +382,7 @@ export default function Sidebar({
                       +227 77 06 38 37
                     </div>
                     <div className="text-xs text-[#697080] font-medium mt-0.5">
-                      Discuter sur WhatsApp
+                      {helpLabels.whatsapp}
                     </div>
                   </div>
                 </div>
@@ -306,7 +407,7 @@ export default function Sidebar({
                       +227 77 06 38 37
                     </div>
                     <div className="text-xs text-[#697080] font-medium mt-0.5">
-                      Appeler le support
+                      {helpLabels.call}
                     </div>
                   </div>
                 </div>
@@ -331,7 +432,7 @@ export default function Sidebar({
                       moussaousmaneaicha@gmail.com
                     </div>
                     <div className="text-xs text-[#697080] font-medium mt-0.5">
-                      Envoyer un email
+                      {helpLabels.email}
                     </div>
                   </div>
                 </div>
@@ -345,7 +446,7 @@ export default function Sidebar({
                 href="#guide"
                 onClick={(e) => {
                   e.preventDefault();
-                  alert("Guide rapide AMOMD FACTURE :\n\n1. Création : Cliquez sur '+ Nouvelle facture' puis choisissez Doit, Avoir ou Proforma.\n2. TVA : Taux personnalisable sur chaque ligne et calcul OHADA instantané.\n3. Téléchargement : Export PDF officiel A4 ou partage direct sur WhatsApp.\n4. Support : Joignable 7j/7 au +227 77 06 38 37.");
+                  alert(helpLabels.guideAlert);
                 }}
                 className="flex items-center justify-between p-3.5 sm:p-4 hover:bg-[#f8f7f3] transition active:scale-[0.99] group cursor-pointer"
               >
@@ -360,7 +461,7 @@ export default function Sidebar({
                       www.amomdfacture.com/aide
                     </div>
                     <div className="text-xs text-[#697080] font-medium mt-0.5">
-                      Visiter le site d&apos;aide & FAQ
+                      {helpLabels.faq}
                     </div>
                   </div>
                 </div>
@@ -376,7 +477,7 @@ export default function Sidebar({
               onClick={() => setShowHelpModal(false)}
               className="w-full py-3 rounded-full bg-[#111522] hover:bg-[#191f30] text-[#ffdc45] text-xs sm:text-sm font-extrabold transition active:scale-95 shadow-md cursor-pointer"
             >
-              Fermer
+              {helpLabels.close}
             </button>
           </div>
         </div>

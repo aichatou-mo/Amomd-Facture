@@ -1,4 +1,4 @@
-"use client";
+ "use client";
 
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -15,6 +15,7 @@ import {
 import ConfirmDialog from "./ConfirmDialog";
 import SuccessDialog from "./SuccessDialog";
 import { useTranslation, formatMoneyLang, localizeDigits } from "@/lib/i18n";
+import { getCreateInvoiceLabels } from "@/lib/invoice-i18n";
 
 export interface ExtendedClient extends Client {
   nif?: string;
@@ -39,6 +40,7 @@ export default function ClientsPage({
   globalSearchQuery = "",
 }: ClientsPageProps) {
   const { t, lang } = useTranslation();
+  const UI = getCreateInvoiceLabels(lang);
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(10);
@@ -249,7 +251,12 @@ export default function ClientsPage({
           />
         </div>
         <span className="text-xs font-mono font-bold text-[#1f2937]">
-          {localizeDigits(filteredClients.length, lang)} {t.clients || "client(s)"}
+          {localizeDigits(filteredClients.length, lang)}{" "}
+          {lang === "en"
+            ? filteredClients.length === 1
+              ? "Customer"
+              : "Customers"
+            : t.clients || "client(s)"}
         </span>
       </div>
 
@@ -367,7 +374,7 @@ export default function ClientsPage({
                               ? "bg-[#111522] border-[#111522] text-[#ffdc45]"
                               : "bg-white border-[#e4e2d9] hover:border-[#111522]/40 text-[#5f6571]"
                               }`}
-                            title="Plus d'actions"
+                            title={UI.moreActions}
                           >
                             <span className={`w-1 h-1 rounded-full ${menuAnchor?.client.id === client.id ? "bg-[#ffdc45]" : "bg-[#111522]"}`} />
                             <span className={`w-1 h-1 rounded-full ${menuAnchor?.client.id === client.id ? "bg-[#ffdc45]" : "bg-[#111522]"}`} />
@@ -494,7 +501,7 @@ export default function ClientsPage({
                     {viewingClient.name}
                   </h3>
                   <p className="text-xs text-[#b9bdc9]">
-                    {viewingClient.contactPerson || "Fiche client complète"}
+                    {viewingClient.contactPerson || UI.fullCustomerProfile}
                   </p>
                 </div>
               </div>
@@ -628,7 +635,7 @@ export default function ClientsPage({
                   {editingClient ? (t.editClientTitle || "Modifier la fiche client") : (t.addClientTitle || "Nouveau client")}
                 </h3>
                 <p className="text-xs text-[#b9bdc9] mt-0.5">
-                  {t.clientsSubtitle || "Renseignez les coordonnées réelles du client"}
+                  {UI.customerDetailsHint}
                 </p>
               </div>
               <button
@@ -643,12 +650,12 @@ export default function ClientsPage({
             <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto bg-white p-6 space-y-4 text-xs">
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                  {t.clientNameCol || "Nom du client / Entreprise"} *
+                  {UI.customerNameLabel} *
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder={t.clientNameCol || "Nom du client / Entreprise"}
+                  placeholder={UI.customerNamePlaceholder}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl font-bold text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
@@ -658,11 +665,11 @@ export default function ClientsPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5f6571] mb-1.5">
-                    {t.contactCol || "Interlocuteur / Contact"}
+                    {UI.contactPersonLabel}
                   </label>
                   <input
                     type="text"
-                    placeholder={t.contactCol || "Nom du responsable"}
+                    placeholder={UI.contactPersonPlaceholder}
                     value={contactPerson}
                     onChange={(e) => setContactPerson(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#f8f7f3] border border-[#e4e2d9] rounded-xl text-[#111522] focus:bg-white focus:outline-none focus:border-[#111522] transition"
