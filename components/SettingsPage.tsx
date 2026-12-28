@@ -406,12 +406,13 @@ export default function SettingsPage({
 
   useEffect(() => {
     setMounted(true);
+    const owner = buildDefaultTeam(activeCompany)[0];
+
+    // 1. Chargement local immédiat pour éviter tout clignotement
     try {
       const savedTeam = window.localStorage.getItem("izifacture_team_members");
-      const owner = buildDefaultTeam(activeCompany)[0];
       if (savedTeam) {
         const parsed = JSON.parse(savedTeam) as TeamMember[];
-        // Filtrer strictement toutes les données fictives / mock (Ibrahim Salifou, Aïchatou Garba, @sahel-tech.ne)
         const collaborators = parsed
           .filter(
             (m) =>
@@ -434,6 +435,67 @@ export default function SettingsPage({
         window.localStorage.setItem("izifacture_team_members", JSON.stringify([owner]));
       }
     } catch { }
+
+    // 2. Synchronisation serveur Supabase (/api/team) si la migration est appliquée
+    if (!activeCompany.id) return;
+    fetch(`/api/team?companyId=${encodeURIComponent(activeCompany.id)}`, {
+      credentials: "same-origin",
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (!data || !Array.isArray(data.members)) return;
+        const remoteMembers: TeamMember[] = data.members
+          .filter((row: Record<string, unknown>) => !row.is_owner)
+          .map((row: Record<string, unknown>) => ({
+            id: String(row.id),
+            name: String(row.name || ""),
+            email: String(row.email || ""),
+            phone: row.phone ? String(row.phone) : undefined,
+            role: (row.role as TeamMember["role"]) || "Lecteur",
+            status: (row.status as TeamMember["status"]) || "Actif",
+            avatarBg: String(row.avatar_bg || "bg-[#111522]"),
+            avatarText: String(row.avatar_text || String(row.name || "CO").slice(0, 2).toUpperCase()),
+            lastActive: row.last_active_at
+              ? new Date(String(row.last_active_at)).toLocaleString("fr-FR")
+              : "Code d'accès actif",
+            isOwner: false,
+            accessCode: row.access_code_hint ? String(row.access_code_hint) : undefined,
+            permissions: (row.permissions as TeamMember["permissions"]) || {
+              canCreateInvoice: false,
+              canDeleteInvoice: false,
+              canValidatePayment: false,
+              canEditSettings: false,
+              canManageTeam: false,
+              canViewReports: true,
+              canExport: true,
+            },
+          }));
+        if (remoteMembers.length > 0) {
+          setTeamMembers([owner, ...remoteMembers]);
+        }
+        if (Array.isArray(data.logs) && data.logs.length > 0) {
+          setActivityLogs(
+            data.logs.map((l: Record<string, unknown>) => ({
+              id: String(l.id),
+              memberId: String(l.member_id || ""),
+              memberName: String(l.member_name || ""),
+              memberRole: String(l.member_role || ""),
+              action: String(l.action || ""),
+              detail: String(l.detail || ""),
+              time: l.created_at
+                ? new Date(String(l.created_at)).toLocaleString("fr-FR")
+                : "",
+              type: (l.type as TeamActivityLog["type"]) || "security",
+            }))
+          );
+        }
+      })
+      .catch(() => {
+        // Fallback silencieux sur localStorage si hors-ligne ou table non migrée
+      });
   }, [activeCompany]);
 
   useEffect(() => {
@@ -700,29 +762,61 @@ export default function SettingsPage({
     setIsInviteModalOpen(true);
   };
 
-  const handleInviteMember = (e: React.FormEvent) => {
+  const handleInviteMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteName.trim() || !inviteEmail.trim()) return;
-    const finalCode = inviteAccessCode || generateAccessCode(activeCompany.shortName || activeCompany.name || "COLLAB");
+    const trimmedName = inviteName.trim();
+    const trimmedEmail = inviteEmail.trim();
+    const defaultPerms: TeamMember["permissions"] = {
+      canCreateInvoice: inviteRole !== "Lecteur",
+      canDeleteInvoice: inviteRole === "Administrateur",
+      canValidatePayment: inviteRole === "Comptable" || inviteRole === "Administrateur",
+      canEditSettings: inviteRole === "Administrateur",
+      canManageTeam: inviteRole === "Administrateur",
+      canViewReports: inviteRole !== "Facturier / Commercial",
+      canExport: true,
+    };
+
+    let createdId = `mem-${Date.now()}`;
+    let finalCode =
+      inviteAccessCode ||
+      generateAccessCode(activeCompany.shortName || activeCompany.name || "COLLAB");
+
+    // Tentative de persistance serveur sécurisée (/api/team — code haché scrypt)
+    try {
+      const res = await fetch("/api/team", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          companyId: activeCompany.id,
+          name: trimmedName,
+          email: trimmedEmail,
+          role: inviteRole,
+          companyPrefix: activeCompany.shortName || activeCompany.name || "AMF",
+          permissions: defaultPerms,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.member?.id) createdId = String(data.member.id);
+        if (data?.oneTimeAccessCode) finalCode = String(data.oneTimeAccessCode);
+      }
+    } catch {
+      // Fallback localStorage si table non migrée ou hors-ligne
+    }
+
     const newMember: TeamMember = {
-      id: `mem-${Date.now()}`,
-      name: inviteName.trim(),
-      email: inviteEmail.trim(),
+      id: createdId,
+      name: trimmedName,
+      email: trimmedEmail,
       role: inviteRole,
       status: "Actif",
-      avatarBg: "bg-purple-600",
-      avatarText: inviteName.trim().substring(0, 2).toUpperCase(),
+      avatarBg: "bg-[#111522]",
+      avatarText: trimmedName.substring(0, 2).toUpperCase(),
       lastActive: "Code d'accès actif",
       accessCode: finalCode,
-      permissions: {
-        canCreateInvoice: inviteRole !== "Lecteur",
-        canDeleteInvoice: false,
-        canValidatePayment: inviteRole === "Comptable",
-        canEditSettings: false,
-        canManageTeam: false,
-        canViewReports: inviteRole !== "Facturier / Commercial",
-        canExport: true,
-      },
+      permissions: defaultPerms,
     };
     setTeamMembers((prev) => [...prev, newMember]);
     setIsInviteModalOpen(false);
@@ -730,7 +824,7 @@ export default function SettingsPage({
     setInviteEmail("");
     setInviteRole("Lecteur");
     setInviteAccessCode(generateAccessCode(activeCompany.shortName || activeCompany.name || "COLLAB"));
-    showToast(`✅ Collaborateur ajouté ! Code d'accès unique : ${finalCode}`);
+    showToast(`✅ Collaborateur ajouté ! Code d'accès unique (à copier) : ${finalCode}`);
   };
 
   const handleRemoveMember = (memberId: string) => {
@@ -742,25 +836,42 @@ export default function SettingsPage({
     setTeamMembers((prev) => prev.filter((m) => m.id !== memberId));
     setMemberToDelete(null);
     showToast(`✅ ${member?.name || "Membre"} retiré de l'équipe.`);
+    fetch("/api/team", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ id: memberId }),
+    }).catch(() => {});
   };
 
   const handleToggleMemberStatus = (memberId: string) => {
+    let nextStatus: TeamMember["status"] | null = null;
     setTeamMembers((prev) =>
       prev.map((m) => {
         if (m.id === memberId && !m.isOwner) {
           const newStatus = m.status === "Actif" ? "Suspendu" : "Actif";
+          nextStatus = newStatus;
           showToast(`${m.name} → ${newStatus}`);
           return { ...m, status: newStatus };
         }
         return m;
       })
     );
+    if (nextStatus) {
+      fetch("/api/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ id: memberId, status: nextStatus }),
+      }).catch(() => {});
+    }
   };
 
   const handleTogglePermission = (
     memberId: string,
     permKey: keyof NonNullable<TeamMember["permissions"]>
   ) => {
+    let nextPermissionsPayload: TeamMember["permissions"] | null = null;
     setTeamMembers((prev) =>
       prev.map((m) => {
         if (m.id === memberId && !m.isOwner) {
@@ -774,15 +885,24 @@ export default function SettingsPage({
             canExport: false,
           };
           const nextPerms = { ...current, [permKey]: !current[permKey] };
+          nextPermissionsPayload = nextPerms;
           showToast(`Autorisations mises à jour pour ${m.name}`);
           return { ...m, permissions: nextPerms };
         }
         return m;
       })
     );
+    if (nextPermissionsPayload) {
+      fetch("/api/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ id: memberId, permissions: nextPermissionsPayload }),
+      }).catch(() => {});
+    }
   };
 
-  const handleVerifyCodeLogin = (codeToVerify?: string) => {
+  const handleVerifyCodeLogin = async (codeToVerify?: string) => {
     const raw = (codeToVerify || codeLoginInput).trim().toUpperCase();
     if (!raw) {
       setCodeLoginFeedback({
@@ -791,6 +911,41 @@ export default function SettingsPage({
       });
       return;
     }
+
+    // 1. Vérification sécurisée côté serveur (/api/team/verify — scrypt + rate limit)
+    try {
+      const res = await fetch("/api/team/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ companyId: activeCompany.id, accessCode: raw }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const verified = data?.member as TeamMember | undefined;
+        if (verified) {
+          setCodeLoginFeedback({
+            success: true,
+            member: verified,
+            message: `✅ Code vérifié côté serveur ! Collaborateur identifié : ${verified.name} (${verified.role}).`,
+          });
+          setActiveCollaboratorSession(verified);
+          showToast(`Session active pour ${verified.name} (${verified.role})`);
+          return;
+        }
+      } else if (res.status === 403 || res.status === 429) {
+        const errData = await res.json().catch(() => null);
+        setCodeLoginFeedback({
+          success: false,
+          message: errData?.error || "❌ Code invalide, expiré ou accès suspendu.",
+        });
+        return;
+      }
+    } catch {
+      // Fallback local si hors-ligne ou table Supabase non migrée
+    }
+
+    // 2. Fallback local (uniquement si l'API serveur est indisponible / non migrée)
     const found = teamMembers.find(
       (m) => (m.accessCode || "").toUpperCase() === raw
     );
@@ -798,14 +953,14 @@ export default function SettingsPage({
       setCodeLoginFeedback({
         success: true,
         member: found,
-        message: `✅ Code vérifié avec succès ! Collaborateur identifié : ${found.name} (${found.role}).`,
+        message: `✅ Code vérifié (mode local) ! Collaborateur identifié : ${found.name} (${found.role}).`,
       });
       setActiveCollaboratorSession(found);
       showToast(`Session active pour ${found.name} (${found.role})`);
     } else {
       setCodeLoginFeedback({
         success: false,
-        message: `❌ Code « ${raw} » non reconnu. Vérifiez le format (ex: SARL-1234-567) ou demandez un code à l'administrateur.`,
+        message: `❌ Code « ${raw} » non reconnu. Vérifiez le format (ex: AMF-7K9P-2B4M) ou demandez un code à l'administrateur.`,
       });
     }
   };
